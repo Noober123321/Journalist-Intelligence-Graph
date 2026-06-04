@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:journalist_intelligence_graph/theme.dart';
 import 'package:journalist_intelligence_graph/widgets/sidebar.dart';
+import 'services/data_service.dart';
 import 'pages/journalists_page.dart';
 import 'pages/articles_page.dart';
 import 'pages/entities_page.dart';
@@ -21,6 +22,36 @@ class _AppShellState extends State<AppShell> {
   String? _selectedJournalistId;
   String? _selectedTopicName;
   String? _selectedEntityName;
+  bool _isLoading = true;
+  bool _loadError = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadData();
+  }
+
+  Future<void> _loadData() async {
+    final success = await DataService.loadAllData();
+    if (mounted) {
+      setState(() {
+        _isLoading = false;
+        _loadError = !success;
+      });
+      if (!success) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Could not connect to backend. Showing fallback data. '
+              'Make sure the FastAPI server is running on localhost:8000.',
+            ),
+            backgroundColor: Colors.orange,
+            duration: Duration(seconds: 6),
+          ),
+        );
+      }
+    }
+  }
 
   void _setPage(int index) {
     setState(() {
@@ -70,40 +101,68 @@ class _AppShellState extends State<AppShell> {
     return Scaffold(
       body: Row(
         children: [
-          Sidebar(
-            selectedItem: _indexToNavItem(_currentPage),
-            onItemSelected: (item) => _setPage(_navItemToIndex(item)),
-            onTitleTap: () => _setPage(1),
-          ),
-          const VerticalDivider(width: 1, color: AppTheme.borderColor),
-          Expanded(
-            child: IndexedStack(
-              index: _currentPage,
-              children: [
-                const LoadDataPage(),
-                JournalistsPage(
-                  onJournalistTap: (id) => _navigateToJournalist(id),
-                  preselectedId: _selectedJournalistId,
-                ),
-                ArticlesPage(
-                  onAuthorTap: (id) => _navigateToJournalist(id),
-                  onTopicTap: (name) => _navigateToTopic(name),
-                  onEntityTap: (name) => _navigateToEntity(name),
-                ),
-                EntitiesPage(
-                  onEntityTap: (name) => _navigateToEntity(name),
-                  preselectedName: _selectedEntityName,
-                ),
-                TopicsPage(
-                  onTopicTap: (name) => _navigateToTopic(name),
-                  preselectedName: _selectedTopicName,
-                ),
-                const GraphPage(),
-                const PlatformFeedbackPage(),
-              ],
+          if (!_isLoading)
+            Sidebar(
+              selectedItem: _indexToNavItem(_currentPage),
+              onItemSelected: (item) => _setPage(_navItemToIndex(item)),
+              onTitleTap: () => _setPage(1),
             ),
+          if (!_isLoading)
+            const VerticalDivider(width: 1, color: AppTheme.borderColor),
+          Expanded(
+            child: _isLoading
+                ? _buildLoadingScreen()
+                : IndexedStack(
+                    index: _currentPage,
+                    children: [
+                      const LoadDataPage(),
+                      JournalistsPage(
+                        onJournalistTap: (id) => _navigateToJournalist(id),
+                        preselectedId: _selectedJournalistId,
+                      ),
+                      ArticlesPage(
+                        onAuthorTap: (id) => _navigateToJournalist(id),
+                        onTopicTap: (name) => _navigateToTopic(name),
+                        onEntityTap: (name) => _navigateToEntity(name),
+                      ),
+                      EntitiesPage(
+                        onEntityTap: (name) => _navigateToEntity(name),
+                        preselectedName: _selectedEntityName,
+                      ),
+                      TopicsPage(
+                        onTopicTap: (name) => _navigateToTopic(name),
+                        preselectedName: _selectedTopicName,
+                      ),
+                      const GraphPage(),
+                      const PlatformFeedbackPage(),
+                    ],
+                  ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildLoadingScreen() {
+    return Container(
+      color: AppTheme.backgroundCanvas,
+      child: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const CircularProgressIndicator(
+              valueColor: AlwaysStoppedAnimation<Color>(AppTheme.primaryPurple),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              'Loading graph data from backend...',
+              style: TextStyle(
+                fontSize: 14,
+                color: AppTheme.textMuted,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

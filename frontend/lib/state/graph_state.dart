@@ -1,0 +1,577 @@
+import 'dart:math';
+
+import 'package:flutter/material.dart';
+import '../models/models.dart';
+
+/// Encapsulates the force-directed simulation, filtering, and selection state
+/// for the Journalist Intelligence Graph.
+///
+/// Notifies listeners on every physics tick so the UI can repaint smoothly.
+class GraphState extends ChangeNotifier {
+  // -------------------------------------------------------------------------
+  // Canvas & physics constants
+  // -------------------------------------------------------------------------
+  static const double canvasWidth = 1600;
+  static const double canvasHeight = 1000;
+  static final Offset canvasCenter =
+      Offset(canvasWidth / 2, canvasHeight / 2);
+
+  // Repulsion (Coulomb-like): F = kRepel * m1 * m2 / d^2
+  static const double kRepel = 600.0;
+  static const double minRepelDist = 15.0;
+
+  // Spring: F = kSpring * (d - restLength)
+  static const double kSpringJournalistArticle = 0.20;
+  static const double restLengthJournalistArticle = 45.0;
+
+  static const double kSpringArticleEntity = 0.12;
+  static const double restLengthArticleEntity = 35.0;
+
+  // Anchor (journalists pull toward their fixed ring positions)
+  static const double kAnchor = 0.15;
+
+  // Centroid (shared entities pull toward the average of their articles)
+  static const double kCentroid = 0.06;
+
+  // Weak global center gravity to keep the graph on screen
+  static const double kCenterGravity = 0.002;
+
+  // Velocity damping and caps
+  static const double damping = 0.92;
+  static const double maxVelocity = 30.0;
+
+  // -------------------------------------------------------------------------
+  // Mutable collections
+  // -------------------------------------------------------------------------
+  final List<GraphNodeModel> nodes = [];
+  final List<GraphEdgeModel> edges = [];
+
+  // Maps for O(1) lookups during physics and rendering
+  final Map<String, GraphNodeModel> _nodeMap = {};
+  final Map<String, List<String>> _adjacency = {};
+
+  // -------------------------------------------------------------------------
+  // Filters & selection
+  // -------------------------------------------------------------------------
+  bool showJournalists = true;
+  bool showArticles = true;
+  bool showEntities = true;
+  String selectedTopic = 'All';
+  String? selectedNodeId;
+  String searchQuery = '';
+
+  // Pre-computed per-frame opacity maps (derived from filters + selection)
+  final Map<String, double> nodeOpacities = {};
+  final Map<String, double> edgeOpacities = {};
+
+  // -------------------------------------------------------------------------
+  // Construction & graph building
+  // -------------------------------------------------------------------------
+  GraphState() {
+    _buildGraphFromAppData();
+    _precomputeAdjacency();
+    _initAnchorPositions();
+    // No warm-up: the graph starts from center and explodes outward visibly.
+    _recalculateOpacities();
+  }
+
+  /// Rebuilds the graph from [AppData] static collections.
+  void _buildGraphFromAppData() {
+    nodes.clear();
+    edges.clear();
+    _nodeMap.clear();
+    _edgeKeys.clear();
+
+    final rng = Random(42);
+
+    // --- Journalists --------------------------------------------------------
+    final journalistCount = AppData.journalists.length;
+    final angleStep = (2 * pi) / journalistCount;
+    const anchorRadius = 160.0;
+
+    for (int i = 0; i < journalistCount; i++) {
+      final j = AppData.journalists[i];
+      final anchor = canvasCenter +
+          Offset(
+            cos(i * angleStep) * anchorRadius,
+            sin(i * angleStep) * anchorRadius,
+          );
+
+      // Start at center with tiny random offset so repulsion has a direction
+      final startPos = canvasCenter +
+          Offset(rng.nextDouble() * 4 - 2, rng.nextDouble() * 4 - 2);
+
+      final node = GraphNodeModel(
+        id: 'j_${j.id}',
+        domainId: j.id,
+        label: j.initial,
+        type: NodeType.journalist,
+        position: startPos,
+        velocity: Offset(
+          cos(rng.nextDouble() * 2 * pi) * 3,
+          sin(rng.nextDouble() * 2 * pi) * 3,
+        ),
+        mass: 6.0,
+        radius: 24,
+        topics: j.topics,
+        anchor: anchor,
+      );
+      _addNode(node);
+    }
+
+    // --- Articles -----------------------------------------------------------
+    for (final a in AppData.articles) {
+      final startPos = canvasCenter +
+          Offset(rng.nextDouble() * 4 - 2, rng.nextDouble() * 4 - 2);
+
+      // Resolve journalist connection robustly:
+      // 1. Try matching by authorId (preferred)
+      // 2. Fallback to authorName if ID doesn't match any known journalist
+      String? journalistNodeId;
+      final byId = _nodeMap['j_${a.authorId}'];
+      if (byId != null && byId.isJournalist) {
+        journalistNodeId = byId.id;
+      } else {
+        final byName = _firstWhereOrNull(
+          AppData.journalists,
+          (j) => j.name.toLowerCase() == a.authorName.toLowerCase(),
+        );
+        if (byName != null) {
+          journalistNodeId = 'j_${byName.id}';
+        }
+      }
+
+      final node = GraphNodeModel(
+        id: 'a_${a.id}',
+        domainId: a.id,
+        label: '📄',
+        type: NodeType.article,
+        position: startPos,
+        velocity: Offset(
+          cos(rng.nextDouble() * 2 * pi) * 3,
+          sin(rng.nextDouble() * 2 * pi) * 3,
+        ),
+        mass: 2.5,
+        radius: 16,
+        parentId: journalistNodeId,
+        sentiment: a.sentiment,
+        topics: [a.topic],
+      );
+      _addNode(node);
+
+      if (journalistNodeId != null) {
+        _addEdge(GraphEdgeModel(
+          sourceId: journalistNodeId,
+          targetId: 'a_${a.id}',
+          sentiment: a.sentiment,
+        ));
+      }
+    }
+
+    // --- Entities -----------------------------------------------------------
+    for (final e in AppData.entities) {
+      final connectedArticles = <String>[];
+      for (final a in AppData.articles) {
+        if (a.mentionedEntities.any((me) => me.name == e.name)) {
+          connectedArticles.add('a_${a.id}');
+        }
+      }
+
+      // Skip entities with no visible connections (orphans)
+      if (connectedArticles.isEmpty) continue;
+
+      final startPos = canvasCenter +
+          Offset(rng.nextDouble() * 4 - 2, rng.nextDouble() * 4 - 2);
+
+      final node = GraphNodeModel(
+        id: 'e_${e.id}',
+        domainId: e.id,
+        label: e.name,
+        type: NodeType.entity,
+        position: startPos,
+        velocity: Offset(
+          cos(rng.nextDouble() * 2 * pi) * 3,
+          sin(rng.nextDouble() * 2 * pi) * 3,
+        ),
+        mass: 1.5,
+        radius: 12,
+        connectedArticleIds: connectedArticles,
+        entityType: e.type,
+        topics: _collectTopicsForEntity(e.name),
+      );
+      _addNode(node);
+
+      for (final articleId in connectedArticles) {
+        _addEdge(GraphEdgeModel(
+          sourceId: articleId,
+          targetId: 'e_${e.id}',
+          sentiment: -1,
+        ));
+      }
+    }
+  }
+
+  void _addNode(GraphNodeModel node) {
+    if (_nodeMap.containsKey(node.id)) return; // skip duplicates
+    nodes.add(node);
+    _nodeMap[node.id] = node;
+  }
+
+  final Set<String> _edgeKeys = {};
+
+  void _addEdge(GraphEdgeModel edge) {
+    final key = '${edge.sourceId}::${edge.targetId}';
+    if (_edgeKeys.contains(key)) return; // skip duplicate edges
+    _edgeKeys.add(key);
+    edges.add(edge);
+  }
+
+  List<String> _collectTopicsForEntity(String entityName) {
+    final topics = <String>{};
+    for (final a in AppData.articles) {
+      if (a.mentionedEntities.any((e) => e.name == entityName)) {
+        topics.add(a.topic);
+      }
+    }
+    return topics.toList();
+  }
+
+  Offset? _computeCentroid(List<String> articleIds) {
+    if (articleIds.isEmpty) return null;
+    double sx = 0, sy = 0;
+    int count = 0;
+    for (final id in articleIds) {
+      final n = _nodeMap[id];
+      if (n != null) {
+        sx += n.position.dx;
+        sy += n.position.dy;
+        count++;
+      }
+    }
+    if (count == 0) return null;
+    return Offset(sx / count, sy / count);
+  }
+
+  void _precomputeAdjacency() {
+    _adjacency.clear();
+    for (final edge in edges) {
+      _adjacency.putIfAbsent(edge.sourceId, () => []).add(edge.targetId);
+      _adjacency.putIfAbsent(edge.targetId, () => []).add(edge.sourceId);
+    }
+  }
+
+  void _initAnchorPositions() {
+    for (final node in nodes) {
+      if (node.isJournalist && node.anchor == Offset.zero) {
+        node.anchor = node.position;
+      }
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Physics tick
+  // -------------------------------------------------------------------------
+
+  /// Advances the simulation by one step.
+  /// Call this from a [Ticker] running at ~60fps.
+  void tick() {
+    _applyRepulsion();
+    _applySpringAttraction();
+    _applyAnchorForces();
+    _applyCentroidForces();
+    _applyCenterGravity();
+    _updatePositions();
+    notifyListeners();
+  }
+
+  /// Returns true when a node is allowed to participate in the physics
+  /// simulation based on the type visibility toggles.
+  bool _isVisibleByTypeFilter(GraphNodeModel node) {
+    if (node.isJournalist && !showJournalists) return false;
+    if (node.isArticle && !showArticles) return false;
+    if (node.isEntity && !showEntities) return false;
+    return true;
+  }
+
+  void _applyRepulsion() {
+    final n = nodes.length;
+    for (int i = 0; i < n; i++) {
+      final a = nodes[i];
+      if (!_isVisibleByTypeFilter(a)) continue;
+      for (int j = i + 1; j < n; j++) {
+        final b = nodes[j];
+        if (!_isVisibleByTypeFilter(b)) continue;
+
+        final diff = a.position - b.position;
+        double dist = diff.distance;
+        if (dist < 1.0) dist = 1.0;
+
+        final effectiveDist = dist < minRepelDist ? minRepelDist : dist;
+
+        final force = kRepel * a.mass * b.mass / (effectiveDist * effectiveDist);
+        final dir = diff / dist;
+
+        a.velocity += dir * force;
+        b.velocity -= dir * force;
+      }
+    }
+  }
+
+  void _applySpringAttraction() {
+    for (final edge in edges) {
+      final source = _nodeMap[edge.sourceId];
+      final target = _nodeMap[edge.targetId];
+      if (source == null || target == null) continue;
+      if (!_isVisibleByTypeFilter(source) || !_isVisibleByTypeFilter(target)) {
+        continue;
+      }
+
+      final diff = target.position - source.position;
+      double dist = diff.distance;
+      if (dist < 1.0) dist = 1.0;
+
+      final bool isJournalistArticle =
+          source.isJournalist && target.isArticle;
+      final double kSpring = isJournalistArticle
+          ? kSpringJournalistArticle
+          : kSpringArticleEntity;
+      final double restLength = isJournalistArticle
+          ? restLengthJournalistArticle
+          : restLengthArticleEntity;
+
+      final displacement = dist - restLength;
+      final force = kSpring * displacement;
+      final dir = diff / dist;
+
+      source.velocity += dir * force;
+      target.velocity -= dir * force;
+    }
+  }
+
+  void _applyAnchorForces() {
+    for (final node in nodes) {
+      if (!node.isJournalist) continue;
+      if (!_isVisibleByTypeFilter(node)) continue;
+      final diff = node.anchor - node.position;
+      node.velocity += diff * kAnchor;
+    }
+  }
+
+  void _applyCentroidForces() {
+    for (final node in nodes) {
+      if (!node.isSharedEntity) continue;
+      if (!_isVisibleByTypeFilter(node)) continue;
+      final centroid = _computeCentroid(node.connectedArticleIds);
+      if (centroid == null) continue;
+      final diff = centroid - node.position;
+      node.velocity += diff * kCentroid;
+    }
+  }
+
+  void _applyCenterGravity() {
+    for (final node in nodes) {
+      if (!_isVisibleByTypeFilter(node)) continue;
+      final diff = canvasCenter - node.position;
+      node.velocity += diff * kCenterGravity;
+    }
+  }
+
+  void _updatePositions() {
+    for (final node in nodes) {
+      node.velocity *= damping;
+
+      if (node.velocity.distance > maxVelocity) {
+        node.velocity =
+            node.velocity / node.velocity.distance * maxVelocity;
+      }
+
+      node.position += node.velocity;
+
+      const margin = 60.0;
+      if (node.position.dx < margin) {
+        node.position = Offset(margin, node.position.dy);
+        node.velocity = Offset(node.velocity.dx.abs(), node.velocity.dy);
+      }
+      if (node.position.dx > canvasWidth - margin) {
+        node.position = Offset(canvasWidth - margin, node.position.dy);
+        node.velocity = Offset(-node.velocity.dx.abs(), node.velocity.dy);
+      }
+      if (node.position.dy < margin) {
+        node.position = Offset(node.position.dx, margin);
+        node.velocity = Offset(node.velocity.dx, node.velocity.dy.abs());
+      }
+      if (node.position.dy > canvasHeight - margin) {
+        node.position = Offset(node.position.dx, canvasHeight - margin);
+        node.velocity = Offset(node.velocity.dx, -node.velocity.dy.abs());
+      }
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Filtering & selection API
+  // -------------------------------------------------------------------------
+
+  void updateFilters({
+    bool? showJournalists,
+    bool? showArticles,
+    bool? showEntities,
+    String? selectedTopic,
+  }) {
+    if (showJournalists != null) this.showJournalists = showJournalists;
+    if (showArticles != null) this.showArticles = showArticles;
+    if (showEntities != null) this.showEntities = showEntities;
+    if (selectedTopic != null) this.selectedTopic = selectedTopic;
+    _recalculateOpacities();
+    notifyListeners();
+  }
+
+  void updateSearchQuery(String query) {
+    searchQuery = query.trim();
+    _recalculateOpacities();
+    notifyListeners();
+  }
+
+  void selectNode(String? nodeId) {
+    selectedNodeId = nodeId;
+    _recalculateOpacities();
+    notifyListeners();
+  }
+
+  /// Returns the set of 1st-degree neighbor ids for a given node.
+  Set<String> getNeighbors(String nodeId) {
+    final neighbors = _adjacency[nodeId];
+    if (neighbors == null) return {};
+    return neighbors.toSet();
+  }
+
+  /// Computes opacity values for every node and edge based on the current
+  /// [show*] toggles, [selectedTopic], [searchQuery], and [selectedNodeId].
+  void _recalculateOpacities() {
+    nodeOpacities.clear();
+    edgeOpacities.clear();
+
+    final highlightSet = <String>{};
+    if (selectedNodeId != null) {
+      highlightSet.add(selectedNodeId!);
+      highlightSet.addAll(getNeighbors(selectedNodeId!));
+    }
+
+    for (final node in nodes) {
+      nodeOpacities[node.id] = _computeNodeOpacity(node, highlightSet);
+    }
+
+    for (final edge in edges) {
+      edgeOpacities[_edgeKey(edge)] = _computeEdgeOpacity(edge, highlightSet);
+    }
+  }
+
+  double _computeNodeOpacity(GraphNodeModel node, Set<String> highlightSet) {
+    // 1. Type filter -- fully hide
+    if (node.isJournalist && !showJournalists) return 0.0;
+    if (node.isArticle && !showArticles) return 0.0;
+    if (node.isEntity && !showEntities) return 0.0;
+
+    // 2. Selection highlight overrides everything else
+    if (selectedNodeId != null) {
+      if (highlightSet.contains(node.id)) return 1.0;
+      return 0.2;
+    }
+
+    // 3. Search dimming
+    if (searchQuery.isNotEmpty) {
+      if (_nodeMatchesSearch(node)) return 1.0;
+      return 0.08;
+    }
+
+    // 4. Topic dimming
+    if (selectedTopic != 'All') {
+      if (_nodeMatchesTopic(node)) return 1.0;
+      return 0.12;
+    }
+
+    return 1.0;
+  }
+
+  double _computeEdgeOpacity(GraphEdgeModel edge, Set<String> highlightSet) {
+    final source = _nodeMap[edge.sourceId];
+    final target = _nodeMap[edge.targetId];
+    if (source == null || target == null) return 0.0;
+
+    // Type filter
+    if (nodeOpacities[source.id] == 0.0 || nodeOpacities[target.id] == 0.0) {
+      return 0.0;
+    }
+
+    // Selection highlight
+    if (selectedNodeId != null) {
+      final inHighlight = highlightSet.contains(edge.sourceId) &&
+          highlightSet.contains(edge.targetId);
+      if (inHighlight) return 1.0;
+      return 0.05;
+    }
+
+    // Search / Topic dimming: inherit the dimmer of the two endpoints
+    if (searchQuery.isNotEmpty || selectedTopic != 'All') {
+      return (nodeOpacities[source.id]!).clamp(0.0, 1.0) *
+          (nodeOpacities[target.id]!).clamp(0.0, 1.0);
+    }
+
+    return 1.0;
+  }
+
+  bool _nodeMatchesSearch(GraphNodeModel node) {
+    final q = searchQuery.toLowerCase();
+    if (node.label.toLowerCase().contains(q)) return true;
+
+    if (node.isJournalist) {
+      final j = AppData.getJournalistById(node.domainId);
+      if (j != null && j.name.toLowerCase().contains(q)) return true;
+      if (j != null && j.topics.any((t) => t.toLowerCase().contains(q))) return true;
+    } else if (node.isArticle) {
+      final a = AppData.getArticleById(node.domainId);
+      if (a != null) {
+        if (a.title.toLowerCase().contains(q)) return true;
+        if (a.authorName.toLowerCase().contains(q)) return true;
+        if (a.topic.toLowerCase().contains(q)) return true;
+      }
+    } else if (node.isEntity) {
+      try {
+        final e = AppData.entities.firstWhere((e) => e.id == node.domainId);
+        if (e.name.toLowerCase().contains(q)) return true;
+        if (e.type.toLowerCase().contains(q)) return true;
+      } catch (_) {}
+    }
+    return false;
+  }
+
+  bool _nodeMatchesTopic(GraphNodeModel node) {
+    if (node.topics.contains(selectedTopic)) return true;
+    if (node.isJournalist) {
+      return AppData.getArticlesByAuthor(node.domainId).any((a) => a.topic == selectedTopic);
+    }
+    if (node.isEntity) {
+      return AppData.getArticlesByEntity(node.label).any((a) => a.topic == selectedTopic);
+    }
+    return false;
+  }
+
+  String _edgeKey(GraphEdgeModel edge) => '${edge.sourceId}::${edge.targetId}';
+
+  // -------------------------------------------------------------------------
+  // Helpers for UI
+  // -------------------------------------------------------------------------
+
+  double getNodeOpacity(String nodeId) => nodeOpacities[nodeId] ?? 1.0;
+
+  double getEdgeOpacity(GraphEdgeModel edge) =>
+      edgeOpacities[_edgeKey(edge)] ?? 1.0;
+
+  GraphNodeModel? getNode(String id) => _nodeMap[id];
+
+  T? _firstWhereOrNull<T>(Iterable<T> items, bool Function(T) test) {
+    for (final item in items) {
+      if (test(item)) return item;
+    }
+    return null;
+  }
+}

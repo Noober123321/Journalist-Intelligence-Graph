@@ -1,7 +1,8 @@
-import 'dart:math';
 import 'package:flutter/material.dart';
 import '../models/models.dart';
+import '../state/graph_state.dart';
 import '../theme.dart';
+import '../widgets/graph_view.dart';
 
 class GraphPage extends StatefulWidget {
   const GraphPage({super.key});
@@ -11,15 +12,27 @@ class GraphPage extends StatefulWidget {
 }
 
 class _GraphPageState extends State<GraphPage> {
-  bool showJournalists = true;
-  bool showArticles = true;
-  bool showEntities = true;
-  String selectedTopic = 'All';
+  late final GraphState _graphState;
+  final TextEditingController _searchController = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _graphState = GraphState();
+    _searchController.addListener(() {
+      _graphState.updateSearchQuery(_searchController.text);
+    });
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    _graphState.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final graphData = _buildGraphData();
-
     return Container(
       color: AppTheme.backgroundCanvas,
       child: Padding(
@@ -46,41 +59,71 @@ class _GraphPageState extends State<GraphPage> {
             const SizedBox(height: 20),
 
             // Filters
-            Row(
-              children: [
-                _buildToggleChip('Journalists', showJournalists, (v) => setState(() => showJournalists = v)),
-                const SizedBox(width: 8),
-                _buildToggleChip('Articles', showArticles, (v) => setState(() => showArticles = v)),
-                const SizedBox(width: 8),
-                _buildToggleChip('Entities', showEntities, (v) => setState(() => showEntities = v)),
-                const SizedBox(width: 16),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: AppTheme.borderColor),
-                  ),
-                  child: DropdownButtonHideUnderline(
-                    child: DropdownButton<String>(
-                      value: selectedTopic,
-                      items: ['All', ...AppData.topics.map((t) => t.name)]
-                          .map((t) => DropdownMenuItem(value: t, child: Text(t, style: const TextStyle(fontSize: 13))))
-                          .toList(),
-                      onChanged: (v) => setState(() => selectedTopic = v!),
+            ListenableBuilder(
+              listenable: _graphState,
+              builder: (context, _) {
+                return Row(
+                  children: [
+                    _buildToggleChip(
+                      'Journalists',
+                      _graphState.showJournalists,
+                      (v) => _graphState.updateFilters(showJournalists: v),
                     ),
-                  ),
-                ),
-              ],
+                    const SizedBox(width: 8),
+                    _buildToggleChip(
+                      'Articles',
+                      _graphState.showArticles,
+                      (v) => _graphState.updateFilters(showArticles: v),
+                    ),
+                    const SizedBox(width: 8),
+                    _buildToggleChip(
+                      'Entities',
+                      _graphState.showEntities,
+                      (v) => _graphState.updateFilters(showEntities: v),
+                    ),
+                    const SizedBox(width: 16),
+                    _buildSearchField(),
+                    const SizedBox(width: 16),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: AppTheme.borderColor),
+                      ),
+                      child: DropdownButtonHideUnderline(
+                        child: DropdownButton<String>(
+                          value: _graphState.selectedTopic,
+                          items: ['All', ...AppData.topics.map((t) => t.name)]
+                              .map((t) => DropdownMenuItem(
+                                    value: t,
+                                    child: Text(t, style: const TextStyle(fontSize: 13)),
+                                  ))
+                              .toList(),
+                          onChanged: (v) {
+                            if (v != null) {
+                              _graphState.updateFilters(selectedTopic: v);
+                            }
+                          },
+                        ),
+                      ),
+                    ),
+                    if (_graphState.selectedNodeId != null) ...[
+                      const SizedBox(width: 16),
+                      _buildClearSelectionButton(),
+                    ],
+                  ],
+                );
+              },
             ),
             const SizedBox(height: 12),
 
             // Legend
             Row(
               children: [
-                _buildLegendItem(Colors.green, 'Sentiment >= 0.6'),
+                _buildLegendItem(AppTheme.sentimentPositive, 'Sentiment >= 0.6'),
                 const SizedBox(width: 16),
-                _buildLegendItem(Colors.red, 'Sentiment <= 0.4'),
+                _buildLegendItem(AppTheme.sentimentNegative, 'Sentiment <= 0.4'),
                 const SizedBox(width: 16),
                 _buildLegendItem(Colors.grey, 'Neutral / Entity link'),
               ],
@@ -95,15 +138,7 @@ class _GraphPageState extends State<GraphPage> {
                   borderRadius: BorderRadius.circular(AppTheme.cardRadius),
                   border: Border.all(color: AppTheme.borderColor),
                 ),
-                child: InteractiveViewer(
-                  boundaryMargin: const EdgeInsets.all(20),
-                  minScale: 0.5,
-                  maxScale: 3.0,
-                  child: CustomPaint(
-                    size: Size.infinite,
-                    painter: GraphPainter(graphData),
-                  ),
-                ),
+                child: GraphView(state: _graphState),
               ),
             ),
           ],
@@ -177,227 +212,75 @@ class _GraphPageState extends State<GraphPage> {
     );
   }
 
-  GraphData _buildGraphData() {
-    final nodes = <GraphNode>[];
-    final edges = <GraphEdge>[];
-    final rng = Random(42);
-    final usedPositions = <String>[];
-
-    String posKey(double x, double y) => '${x.round()},${y.round()}';
-
-    double nextX() => 100 + rng.nextDouble() * 600;
-    double nextY() => 80 + rng.nextDouble() * 400;
-
-    // Journalist nodes (purple circles)
-    if (showJournalists) {
-      for (final j in AppData.journalists) {
-        double x = nextX();
-        double y = nextY();
-        while (usedPositions.contains(posKey(x, y))) {
-          x = nextX();
-          y = nextY();
-        }
-        usedPositions.add(posKey(x, y));
-        nodes.add(GraphNode(
-          id: 'j_${j.id}',
-          label: j.initial,
-          type: 'journalist',
-          x: x,
-          y: y,
-        ));
-      }
-    }
-
-    // Article nodes (blue squares)
-    if (showArticles) {
-      final filteredArticles = selectedTopic == 'All'
-          ? AppData.articles
-          : AppData.articles.where((a) => a.topic == selectedTopic).toList();
-
-      for (final a in filteredArticles) {
-        double x = nextX();
-        double y = nextY();
-        while (usedPositions.contains(posKey(x, y))) {
-          x = nextX();
-          y = nextY();
-        }
-        usedPositions.add(posKey(x, y));
-        nodes.add(GraphNode(
-          id: 'a_${a.id}',
-          label: 'A',
-          type: 'article',
-          x: x,
-          y: y,
-        ));
-
-        // Edge journalist -> article
-        GraphNode? journalistNode;
-        try {
-          journalistNode = nodes.firstWhere((n) => n.id == 'j_${a.authorId}');
-        } catch (_) {
-          journalistNode = null;
-        }
-        if (journalistNode != null) {
-          edges.add(GraphEdge(
-            source: journalistNode.id,
-            target: 'a_${a.id}',
-            sentiment: a.sentiment,
-          ));
-        }
-      }
-    }
-
-    // Entity nodes (orange)
-    if (showEntities) {
-      for (final e in AppData.entities) {
-        double x = nextX();
-        double y = nextY();
-        while (usedPositions.contains(posKey(x, y))) {
-          x = nextX();
-          y = nextY();
-        }
-        usedPositions.add(posKey(x, y));
-        nodes.add(GraphNode(
-          id: 'e_${e.id}',
-          label: e.name.substring(0, min(2, e.name.length)),
-          type: 'entity',
-          x: x,
-          y: y,
-        ));
-
-        // Find articles mentioning this entity
-        for (final a in AppData.articles) {
-          if (a.mentionedEntities.any((me) => me.name == e.name)) {
-            edges.add(GraphEdge(
-              source: 'a_${a.id}',
-              target: 'e_${e.id}',
-              sentiment: -1, // entity links are neutral/gray
-            ));
-          }
-        }
-      }
-    }
-
-    return GraphData(nodes: nodes, edges: edges);
-  }
-}
-
-class GraphPainter extends CustomPainter {
-  final GraphData data;
-
-  GraphPainter(this.data);
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final nodePositions = <String, Offset>{};
-
-    // Draw edges first
-    for (final edge in data.edges) {
-      GraphNode? source;
-      GraphNode? target;
-      try {
-        source = data.nodes.firstWhere((n) => n.id == edge.source);
-        target = data.nodes.firstWhere((n) => n.id == edge.target);
-      } catch (_) {
-        continue;
-      }
-
-      final p1 = Offset(source.x, source.y);
-      final p2 = Offset(target.x, target.y);
-      nodePositions[source.id] = p1;
-      nodePositions[target.id] = p2;
-
-      Color edgeColor;
-      if (edge.sentiment >= 0.6) {
-        edgeColor = Colors.green;
-      } else if (edge.sentiment <= 0.4 && edge.sentiment >= 0) {
-        edgeColor = Colors.red;
-      } else {
-        edgeColor = Colors.grey;
-      }
-
-      final paint = Paint()
-        ..color = edgeColor
-        ..strokeWidth = 1.5
-        ..style = PaintingStyle.stroke;
-
-      canvas.drawLine(p1, p2, paint);
-    }
-
-    // Draw nodes
-    for (final node in data.nodes) {
-      final pos = nodePositions[node.id] ?? Offset(node.x, node.y);
-      _drawNode(canvas, pos, node);
-    }
-  }
-
-  void _drawNode(Canvas canvas, Offset pos, GraphNode node) {
-    Color bgColor;
-    Color borderColor;
-    double radius;
-
-    switch (node.type) {
-      case 'journalist':
-        bgColor = const Color(0xFFF3E5F5);
-        borderColor = AppTheme.primaryPurple;
-        radius = 24;
-        break;
-      case 'article':
-        bgColor = const Color(0xFFE3F2FD);
-        borderColor = Colors.blue;
-        radius = 20;
-        break;
-      case 'entity':
-        bgColor = const Color(0xFFFFF3E0);
-        borderColor = Colors.orange;
-        radius = 18;
-        break;
-      default:
-        bgColor = Colors.grey;
-        borderColor = Colors.grey;
-        radius = 18;
-    }
-
-    // Shadow
-    final shadowPaint = Paint()
-      ..color = Colors.black.withValues(alpha: 0.08)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4);
-    canvas.drawCircle(pos, radius, shadowPaint);
-
-    // Circle background
-    final bgPaint = Paint()
-      ..color = bgColor
-      ..style = PaintingStyle.fill;
-    canvas.drawCircle(pos, radius, bgPaint);
-
-    // Border
-    final borderPaint = Paint()
-      ..color = borderColor
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2;
-    canvas.drawCircle(pos, radius, borderPaint);
-
-    // Label text
-    final textSpan = TextSpan(
-      text: node.label,
-      style: TextStyle(
-        color: borderColor,
-        fontSize: node.type == 'journalist' ? 14 : 11,
-        fontWeight: FontWeight.w600,
+  Widget _buildClearSelectionButton() {
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        onTap: () => _graphState.selectNode(null),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          decoration: BoxDecoration(
+            color: AppTheme.sentimentNegativeBg,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: AppTheme.sentimentNegative.withValues(alpha: 0.3)),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.close, size: 12, color: AppTheme.sentimentNegative),
+              const SizedBox(width: 4),
+              Text(
+                'Clear selection',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                  color: AppTheme.sentimentNegative,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
-    final textPainter = TextPainter(
-      text: textSpan,
-      textDirection: TextDirection.ltr,
-      textAlign: TextAlign.center,
-    );
-    textPainter.layout();
-    textPainter.paint(
-      canvas,
-      pos - Offset(textPainter.width / 2, textPainter.height / 2),
-    );
   }
 
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => true;
+  Widget _buildSearchField() {
+    return Container(
+      width: 220,
+      height: 34,
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppTheme.borderColor),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.search, size: 16, color: AppTheme.textSecondary),
+          const SizedBox(width: 8),
+          Expanded(
+            child: TextField(
+              controller: _searchController,
+              decoration: const InputDecoration(
+                hintText: 'Search nodes...',
+                hintStyle: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                border: InputBorder.none,
+                isDense: true,
+                contentPadding: EdgeInsets.zero,
+              ),
+              style: const TextStyle(fontSize: 12, color: AppTheme.textPrimary),
+            ),
+          ),
+          if (_searchController.text.isNotEmpty)
+            GestureDetector(
+              onTap: () {
+                _searchController.clear();
+                _graphState.updateSearchQuery('');
+              },
+              child: const Icon(Icons.close, size: 14, color: AppTheme.textSecondary),
+            ),
+        ],
+      ),
+    );
+  }
 }

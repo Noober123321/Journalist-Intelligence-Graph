@@ -1,0 +1,128 @@
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+import '../models/models.dart';
+
+/// Fetches real graph data from the FastAPI backend and populates [AppData].
+class DataService {
+  static const String baseUrl = 'http://localhost:8000';
+
+  /// Loads journalists, articles, entities and topics from the backend.
+  /// Returns `true` on success, `false` if the backend is unreachable.
+  static Future<bool> loadAllData() async {
+    try {
+      await Future.wait([
+        _loadJournalists(),
+        _loadArticles(),
+        _loadEntities(),
+        _loadTopics(),
+      ]);
+
+      // Post-process: connect each entity to the articles that mention it
+      for (final entity in AppData.entities) {
+        entity.articleIds = AppData.articles
+            .where((a) => a.mentionedEntities.any((e) => e.name == entity.name))
+            .map((a) => a.id)
+            .toList();
+      }
+
+      AppData.isLoaded = true;
+      return true;
+    } catch (e) {
+      // Keep the static fallback data already present in AppData.
+      AppData.isLoaded = true;
+      return false;
+    }
+  }
+
+  static Future<void> _loadJournalists() async {
+    final response = await http.get(Uri.parse('$baseUrl/api/journalists'));
+    if (response.statusCode == 200) {
+      final List<dynamic> data = jsonDecode(response.body);
+      AppData.journalists = data.map((j) {
+        return Journalist(
+          id: j['id'] as String,
+          name: j['name'] as String,
+          articleCount: j['total_articles'] as int,
+          avgSentiment: (j['avg_sentiment'] as num).toDouble(),
+          topics: List<String>.from(j['topics'] as List<dynamic>? ?? []),
+        );
+      }).toList();
+    } else {
+      throw Exception('Failed to load journalists: ${response.statusCode}');
+    }
+  }
+
+  static Future<void> _loadArticles() async {
+    final response = await http.get(Uri.parse('$baseUrl/api/articles'));
+    if (response.statusCode == 200) {
+      final List<dynamic> data = jsonDecode(response.body);
+      AppData.articles = data.map((a) {
+        final entities = (a['entities'] as List<dynamic>? ?? []).map((e) {
+          return MentionedEntity(
+            name: e['name'] as String,
+            type: e['type'] as String,
+          );
+        }).toList();
+
+        final dateStr = a['date'] as String? ?? '';
+        final date = DateTime.tryParse(dateStr) ?? DateTime(2024, 1, 1);
+
+        final topics = (a['topics'] as List<dynamic>? ?? []);
+        final topic = topics.isNotEmpty ? topics.first as String : 'Unknown';
+
+        return Article(
+          id: a['id'] as String,
+          title: a['title'] as String,
+          authorId: a['journalist_id'] as String? ?? 'Unknown',
+          authorName: a['journalist_name'] as String? ?? 'Unknown',
+          publisher: a['source'] as String? ?? 'Unknown',
+          date: date,
+          sentiment: (a['sentiment'] as num?)?.toDouble() ?? 0.0,
+          topic: topic,
+          mentionedEntities: entities,
+          url: a['url'] as String?,
+        );
+      }).toList();
+    } else {
+      throw Exception('Failed to load articles: ${response.statusCode}');
+    }
+  }
+
+  static Future<void> _loadEntities() async {
+    final response = await http.get(Uri.parse('$baseUrl/api/entities'));
+    if (response.statusCode == 200) {
+      final List<dynamic> data = jsonDecode(response.body);
+      AppData.entities = data.map((e) {
+        final name = e['name'] as String;
+        final type = e['type'] as String;
+        final id = '${type}_$name'.replaceAll(' ', '_');
+        return Entity(
+          id: id,
+          name: name,
+          type: type,
+          mentions: e['mentioned_count'] as int? ?? 0,
+        );
+      }).toList();
+    } else {
+      throw Exception('Failed to load entities: ${response.statusCode}');
+    }
+  }
+
+  static Future<void> _loadTopics() async {
+    final response = await http.get(Uri.parse('$baseUrl/api/topics'));
+    if (response.statusCode == 200) {
+      final List<dynamic> data = jsonDecode(response.body);
+      AppData.topics = data.map((t) {
+        final name = t['name'] as String;
+        return Topic(
+          id: 't_${name.replaceAll(" ", "_")}',
+          name: name,
+          articleCount: t['article_count'] as int? ?? 0,
+        );
+      }).toList();
+    } else {
+      throw Exception('Failed to load topics: ${response.statusCode}');
+    }
+  }
+}

@@ -38,6 +38,7 @@ class ArticleData(BaseModel):
     url: str
     date: str
     sentiment: float
+    journalist_id: str
     journalist_name: str
     source: str
     topics: List[str]
@@ -129,7 +130,7 @@ async def get_articles(limit: int = 50):
         OPTIONAL MATCH (a)-[:MENTIONS]->(e:Entity)
         WITH a, j, r, s, COLLECT(DISTINCT t.name) as topics, COLLECT(DISTINCT {name: e.name, type: e.type}) as entities
         RETURN a.id as id, a.title as title, a.url as url, a.date as date,
-               r.sentiment as sentiment, j.name as journalist_name,
+               r.sentiment as sentiment, j.id as journalist_id, j.name as journalist_name,
                s.name as source, topics, entities
         ORDER BY a.date DESC
         LIMIT $limit
@@ -143,6 +144,7 @@ async def get_articles(limit: int = 50):
                 url=record['url'],
                 date=record['date'],
                 sentiment=round(record['sentiment'], 2) if record['sentiment'] else 0,
+                journalist_id=record['journalist_id'] or "Unknown",
                 journalist_name=record['journalist_name'] or "Unknown",
                 source=record['source'] or "Unknown",
                 topics=record['topics'] or [],
@@ -269,7 +271,7 @@ async def get_topic_articles(topic_name: str):
         OPTIONAL MATCH (a)-[:MENTIONS]->(e:Entity)
         WITH a, j, r, s, COLLECT(DISTINCT {name: e.name, type: e.type}) as entities
         RETURN a.id as id, a.title as title, a.url as url, a.date as date,
-               r.sentiment as sentiment, j.name as journalist_name,
+               r.sentiment as sentiment, j.id as journalist_id, j.name as journalist_name,
                s.name as source, [$topic_name] as topics, entities
         ORDER BY a.date DESC
         """
@@ -283,6 +285,7 @@ async def get_topic_articles(topic_name: str):
                     url=record['url'],
                     date=record['date'],
                     sentiment=round(record['sentiment'], 2) if record['sentiment'] else 0,
+                    journalist_id=record['journalist_id'] or "Unknown",
                     journalist_name=record['journalist_name'] or "Unknown",
                     source=record['source'] or "Unknown",
                     topics=[topic_name],

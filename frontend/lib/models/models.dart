@@ -1,5 +1,9 @@
 import 'package:flutter/material.dart';
 
+// ---------------------------------------------------------------------------
+// Domain Models
+// ---------------------------------------------------------------------------
+
 class Journalist {
   final String id;
   final String name;
@@ -59,7 +63,7 @@ class Entity {
   final String name;
   final String type; // Location, Organization, Person
   final int mentions;
-  final List<String> articleIds;
+  List<String> articleIds;
 
   Entity({
     required this.id,
@@ -95,46 +99,114 @@ class Topic {
   });
 }
 
-class GraphNode {
-  final String id;
+// ---------------------------------------------------------------------------
+// Graph-Specific Models
+// ---------------------------------------------------------------------------
+
+enum NodeType { journalist, article, entity }
+
+/// Enhanced model for a node inside the force-directed simulation.
+/// Holds dynamic [position] and [velocity] so the engine can mutate them
+/// without affecting the underlying domain objects.
+class GraphNodeModel {
+  final String id; // composite id, e.g. 'j_1', 'a_a1', 'e_e1'
+  final String domainId; // original id from the domain model
   final String label;
-  final String type; // journalist, article, entity
-  final double x;
-  final double y;
+  final NodeType type;
 
-  GraphNode({
-    required this.id,
-    required this.label,
-    required this.type,
-    this.x = 0,
-    this.y = 0,
-  });
-}
+  /// Mutable physics state -- the engine updates these directly.
+  Offset position;
+  Offset velocity;
 
-class GraphEdge {
-  final String source;
-  final String target;
+  /// Mass determines how strongly the node is pushed by repulsive forces.
+  final double mass;
+
+  /// Visual radius in logical pixels (used for hit-testing and spacing).
+  final double radius;
+
+  /// For articles: the parent journalist id.
+  final String? parentId;
+
+  /// For entities: the list of article ids this entity is mentioned in.
+  final List<String> connectedArticleIds;
+
+  /// For article nodes: sentiment score (used for edge coloring).
   final double sentiment;
 
-  GraphEdge({
-    required this.source,
-    required this.target,
+  /// For entity nodes: subtype ('Location', 'Organization', 'Person').
+  final String? entityType;
+
+  /// Topics this node belongs to (used for filtering).
+  final List<String> topics;
+
+  /// For journalist nodes: the fixed "anchor" position they gravitate toward.
+  Offset anchor;
+
+  GraphNodeModel({
+    required this.id,
+    required this.domainId,
+    required this.label,
+    required this.type,
+    required this.position,
+    this.velocity = Offset.zero,
+    required this.mass,
+    required this.radius,
+    this.parentId,
+    this.connectedArticleIds = const [],
+    this.sentiment = 0.0,
+    this.entityType,
+    this.topics = const [],
+    this.anchor = Offset.zero,
+  });
+
+  bool get isJournalist => type == NodeType.journalist;
+  bool get isArticle => type == NodeType.article;
+  bool get isEntity => type == NodeType.entity;
+
+  /// Whether this entity is mentioned in more than one article (bridge node).
+  bool get isSharedEntity =>
+      type == NodeType.entity && connectedArticleIds.length > 1;
+
+  /// Helper to get the display icon data for entity subtypes.
+  IconData get displayIcon {
+    if (!isEntity || entityType == null) return Icons.label;
+    switch (entityType!) {
+      case 'Location':
+        return Icons.location_on;
+      case 'Organization':
+        return Icons.business;
+      case 'Person':
+        return Icons.person;
+      default:
+        return Icons.label;
+    }
+  }
+}
+
+/// Represents a connection between two [GraphNodeModel] instances.
+class GraphEdgeModel {
+  final String sourceId;
+  final String targetId;
+
+  /// For journalist->article edges this carries the article sentiment.
+  /// For article->entity edges this is -1 (neutral/gray).
+  final double sentiment;
+
+  GraphEdgeModel({
+    required this.sourceId,
+    required this.targetId,
     required this.sentiment,
   });
 }
 
-class GraphData {
-  final List<GraphNode> nodes;
-  final List<GraphEdge> edges;
-
-  GraphData({
-    required this.nodes,
-    required this.edges,
-  });
-}
+// ---------------------------------------------------------------------------
+// Static Data Helpers
+// ---------------------------------------------------------------------------
 
 class AppData {
-  static final List<Journalist> journalists = [
+  static bool isLoaded = false;
+
+  static List<Journalist> journalists = [
     Journalist(id: '1', name: 'Anna Mueller', articleCount: 3, avgSentiment: 0.69, topics: ['Finance', 'Technology']),
     Journalist(id: '2', name: 'Klaus Weber', articleCount: 2, avgSentiment: 0.61, topics: ['Climate', 'Energy']),
     Journalist(id: '3', name: 'Maria Schmidt', articleCount: 2, avgSentiment: 0.80, topics: ['Culture']),
@@ -142,7 +214,7 @@ class AppData {
     Journalist(id: '5', name: 'Lisa Mueller', articleCount: 1, avgSentiment: 0.75, topics: ['Technology']),
   ];
 
-  static final List<Article> articles = [
+  static List<Article> articles = [
     Article(
       id: 'a1',
       title: 'Interview mit Filmregisseur Tom Tykwer',
@@ -259,7 +331,7 @@ class AppData {
     ),
   ];
 
-  static final List<Entity> entities = [
+  static List<Entity> entities = [
     Entity(id: 'e1', name: 'Berlin', type: 'Location', mentions: 3, articleIds: ['a1', 'a7']),
     Entity(id: 'e2', name: 'ECB', type: 'Organization', mentions: 1, articleIds: ['a5']),
     Entity(id: 'e3', name: 'Deutsche Bank', type: 'Organization', mentions: 1, articleIds: ['a3']),
@@ -276,7 +348,7 @@ class AppData {
     Entity(id: 'e14', name: 'Brussels', type: 'Location', mentions: 1, articleIds: ['a6']),
   ];
 
-  static final List<Topic> topics = [
+  static List<Topic> topics = [
     Topic(id: 't1', name: 'Finance', articleCount: 2),
     Topic(id: 't2', name: 'Culture', articleCount: 2),
     Topic(id: 't3', name: 'Politics', articleCount: 2),
@@ -316,6 +388,14 @@ class AppData {
   static Article? getArticleById(String id) {
     try {
       return articles.firstWhere((a) => a.id == id);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Entity? getEntityById(String id) {
+    try {
+      return entities.firstWhere((e) => e.id == id);
     } catch (_) {
       return null;
     }
