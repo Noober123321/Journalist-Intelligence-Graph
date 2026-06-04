@@ -2,7 +2,10 @@ import 'package:flutter/material.dart';
 import '../models/models.dart';
 import '../state/graph_state.dart';
 import '../theme.dart';
+import '../widgets/details_panel.dart';
+import '../widgets/filter_bar.dart';
 import '../widgets/graph_view.dart';
+import '../widgets/world_map_inset.dart';
 
 class GraphPage extends StatefulWidget {
   const GraphPage({super.key});
@@ -35,158 +38,123 @@ class _GraphPageState extends State<GraphPage> {
   Widget build(BuildContext context) {
     return Container(
       color: AppTheme.backgroundCanvas,
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Graph',
-              style: TextStyle(
-                fontSize: 22,
-                fontWeight: FontWeight.w600,
-                color: AppTheme.textPrimary,
-              ),
-            ),
-            const SizedBox(height: 4),
-            const Text(
-              'Visualize connections between journalists, articles, topics and entities',
-              style: TextStyle(
-                fontSize: 13,
-                color: AppTheme.textSecondary,
-              ),
-            ),
-            const SizedBox(height: 20),
+      child: ListenableBuilder(
+        listenable: _graphState,
+        builder: (context, _) {
+          final selectedNode = _graphState.selectedNodeId != null
+              ? _graphState.getNode(_graphState.selectedNodeId!)
+              : null;
 
-            // Filters
-            ListenableBuilder(
-              listenable: _graphState,
-              builder: (context, _) {
-                return Row(
+          return Row(
+            children: [
+              // Main graph area
+              Expanded(
+                child: Column(
                   children: [
-                    _buildToggleChip(
-                      'Journalists',
-                      _graphState.showJournalists,
-                      (v) => _graphState.updateFilters(showJournalists: v),
+                    // Top filter & controls bar
+                    FilterBar(
+                      showJournalists: _graphState.showJournalists,
+                      showArticles: _graphState.showArticles,
+                      showEntities: _graphState.showEntities,
+                      selectedTopic: _graphState.selectedTopic,
+                      selectedTimeRange: _graphState.selectedTimeRange,
+                      searchController: _searchController,
+                      onToggleJournalists: (v) => _graphState.updateFilters(showJournalists: v),
+                      onToggleArticles: (v) => _graphState.updateFilters(showArticles: v),
+                      onToggleEntities: (v) => _graphState.updateFilters(showEntities: v),
+                      onTopicChanged: (v) => _graphState.updateFilters(selectedTopic: v),
+                      onTimeRangeChanged: (v) => _graphState.updateTimeRange(v),
+                      onClearSelection: _graphState.selectedNodeId != null
+                          ? () => _graphState.selectNode(null)
+                          : null,
                     ),
-                    const SizedBox(width: 8),
-                    _buildToggleChip(
-                      'Articles',
-                      _graphState.showArticles,
-                      (v) => _graphState.updateFilters(showArticles: v),
-                    ),
-                    const SizedBox(width: 8),
-                    _buildToggleChip(
-                      'Entities',
-                      _graphState.showEntities,
-                      (v) => _graphState.updateFilters(showEntities: v),
-                    ),
-                    const SizedBox(width: 16),
-                    _buildSearchField(),
-                    const SizedBox(width: 16),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: AppTheme.borderColor),
-                      ),
-                      child: DropdownButtonHideUnderline(
-                        child: DropdownButton<String>(
-                          value: _graphState.selectedTopic,
-                          items: ['All', ...AppData.topics.map((t) => t.name)]
-                              .map((t) => DropdownMenuItem(
-                                    value: t,
-                                    child: Text(t, style: const TextStyle(fontSize: 13)),
-                                  ))
-                              .toList(),
-                          onChanged: (v) {
-                            if (v != null) {
-                              _graphState.updateFilters(selectedTopic: v);
-                            }
-                          },
+                    // Graph canvas with overlays
+                    Expanded(
+                      child: Container(
+                        margin: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(AppTheme.cardRadius),
+                          border: Border.all(color: AppTheme.borderColor),
+                        ),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(AppTheme.cardRadius),
+                          child: Stack(
+                            children: [
+                              // The network graph
+                              GraphView(state: _graphState),
+                              // Legend overlay (bottom-left)
+                              const Positioned(
+                                bottom: 16,
+                                left: 16,
+                                child: _GraphLegend(),
+                              ),
+                              // World map inset (bottom-right)
+                              const Positioned(
+                                bottom: 16,
+                                right: 16,
+                                child: WorldMapInset(),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
-                    if (_graphState.selectedNodeId != null) ...[
-                      const SizedBox(width: 16),
-                      _buildClearSelectionButton(),
-                    ],
                   ],
-                );
-              },
-            ),
-            const SizedBox(height: 12),
-
-            // Legend
-            Row(
-              children: [
-                _buildLegendItem(AppTheme.sentimentPositive, 'Sentiment >= 0.6'),
-                const SizedBox(width: 16),
-                _buildLegendItem(AppTheme.sentimentNegative, 'Sentiment <= 0.4'),
-                const SizedBox(width: 16),
-                _buildLegendItem(Colors.grey, 'Neutral / Entity link'),
-              ],
-            ),
-            const SizedBox(height: 20),
-
-            // Graph canvas
-            Expanded(
-              child: Container(
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(AppTheme.cardRadius),
-                  border: Border.all(color: AppTheme.borderColor),
                 ),
-                child: GraphView(state: _graphState),
               ),
-            ),
-          ],
-        ),
+              // Right-hand details panel
+              DetailsPanel(selectedNode: selectedNode),
+            ],
+          );
+        },
       ),
     );
   }
+}
 
-  Widget _buildToggleChip(String label, bool value, Function(bool) onChanged) {
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(
-        onTap: () => onChanged(!value),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-          decoration: BoxDecoration(
-            color: value ? AppTheme.primaryPurpleLight : Colors.transparent,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(
-              color: value ? AppTheme.primaryPurple : AppTheme.borderColor,
+// ---------------------------------------------------------------------------
+// Inline Legend Widget
+// ---------------------------------------------------------------------------
+class _GraphLegend extends StatelessWidget {
+  const _GraphLegend();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.9),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: AppTheme.borderColor),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.04),
+            blurRadius: 6,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'LEGEND',
+            style: TextStyle(
+              fontSize: 9,
+              fontWeight: FontWeight.w700,
+              color: AppTheme.textSecondary,
+              letterSpacing: 1.0,
             ),
           ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 8,
-                height: 8,
-                decoration: BoxDecoration(
-                  color: value ? AppTheme.primaryPurple : Colors.transparent,
-                  borderRadius: BorderRadius.circular(4),
-                  border: Border.all(
-                    color: value ? AppTheme.primaryPurple : AppTheme.borderColor,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 6),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w500,
-                  color: value ? AppTheme.primaryPurple : AppTheme.textMuted,
-                ),
-              ),
-            ],
-          ),
-        ),
+          const SizedBox(height: 8),
+          _buildLegendItem(AppTheme.sentimentPositive, 'Sentiment >= 0.6'),
+          const SizedBox(height: 6),
+          _buildLegendItem(AppTheme.sentimentNegative, 'Sentiment <= 0.4'),
+          const SizedBox(height: 6),
+          _buildLegendItem(Colors.grey.shade400, 'Neutral / Entity'),
+        ],
       ),
     );
   }
@@ -196,7 +164,7 @@ class _GraphPageState extends State<GraphPage> {
       mainAxisSize: MainAxisSize.min,
       children: [
         Container(
-          width: 16,
+          width: 14,
           height: 3,
           decoration: BoxDecoration(
             color: color,
@@ -206,81 +174,9 @@ class _GraphPageState extends State<GraphPage> {
         const SizedBox(width: 6),
         Text(
           label,
-          style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary),
+          style: const TextStyle(fontSize: 10, color: AppTheme.textSecondary),
         ),
       ],
-    );
-  }
-
-  Widget _buildClearSelectionButton() {
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(
-        onTap: () => _graphState.selectNode(null),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-          decoration: BoxDecoration(
-            color: AppTheme.sentimentNegativeBg,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: AppTheme.sentimentNegative.withValues(alpha: 0.3)),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.close, size: 12, color: AppTheme.sentimentNegative),
-              const SizedBox(width: 4),
-              Text(
-                'Clear selection',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w500,
-                  color: AppTheme.sentimentNegative,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildSearchField() {
-    return Container(
-      width: 220,
-      height: 34,
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppTheme.borderColor),
-      ),
-      child: Row(
-        children: [
-          const Icon(Icons.search, size: 16, color: AppTheme.textSecondary),
-          const SizedBox(width: 8),
-          Expanded(
-            child: TextField(
-              controller: _searchController,
-              decoration: const InputDecoration(
-                hintText: 'Search nodes...',
-                hintStyle: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
-                border: InputBorder.none,
-                isDense: true,
-                contentPadding: EdgeInsets.zero,
-              ),
-              style: const TextStyle(fontSize: 12, color: AppTheme.textPrimary),
-            ),
-          ),
-          if (_searchController.text.isNotEmpty)
-            GestureDetector(
-              onTap: () {
-                _searchController.clear();
-                _graphState.updateSearchQuery('');
-              },
-              child: const Icon(Icons.close, size: 14, color: AppTheme.textSecondary),
-            ),
-        ],
-      ),
     );
   }
 }

@@ -57,6 +57,7 @@ class GraphState extends ChangeNotifier {
   bool showArticles = true;
   bool showEntities = true;
   String selectedTopic = 'All';
+  String selectedTimeRange = 'All Time';
   String? selectedNodeId;
   String searchQuery = '';
 
@@ -71,7 +72,9 @@ class GraphState extends ChangeNotifier {
     _buildGraphFromAppData();
     _precomputeAdjacency();
     _initAnchorPositions();
-    // No warm-up: the graph starts from center and explodes outward visibly.
+    // Short warm-up so the graph is partially settled on first frame,
+    // but still visibly animates into its final layout.
+    _warmUpSimulation(ticks: 100);
     _recalculateOpacities();
   }
 
@@ -284,8 +287,22 @@ class GraphState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Runs a batch of ticks synchronously for initial warm-up.
+  void _warmUpSimulation({required int ticks}) {
+    for (int i = 0; i < ticks; i++) {
+      _applyRepulsion();
+      _applySpringAttraction();
+      _applyAnchorForces();
+      _applyCentroidForces();
+      _applyCenterGravity();
+      _updatePositions();
+    }
+  }
+
   /// Returns true when a node is allowed to participate in the physics
   /// simulation based on the type visibility toggles.
+  /// ONLY the explicit type toggles remove a node from physics.
+  /// Topic, time, and search filters only affect visual opacity.
   bool _isVisibleByTypeFilter(GraphNodeModel node) {
     if (node.isJournalist && !showJournalists) return false;
     if (node.isArticle && !showArticles) return false;
@@ -431,6 +448,12 @@ class GraphState extends ChangeNotifier {
     notifyListeners();
   }
 
+  void updateTimeRange(String range) {
+    selectedTimeRange = range;
+    _recalculateOpacities();
+    notifyListeners();
+  }
+
   void selectNode(String? nodeId) {
     selectedNodeId = nodeId;
     _recalculateOpacities();
@@ -466,7 +489,7 @@ class GraphState extends ChangeNotifier {
   }
 
   double _computeNodeOpacity(GraphNodeModel node, Set<String> highlightSet) {
-    // 1. Type filter -- fully hide
+    // 1. Type toggle filter -- fully hide removed node types
     if (node.isJournalist && !showJournalists) return 0.0;
     if (node.isArticle && !showArticles) return 0.0;
     if (node.isEntity && !showEntities) return 0.0;
@@ -477,16 +500,21 @@ class GraphState extends ChangeNotifier {
       return 0.2;
     }
 
-    // 3. Search dimming
+    // 3. Search dimming -- dim non-matches to 10% so the web stays intact
     if (searchQuery.isNotEmpty) {
       if (_nodeMatchesSearch(node)) return 1.0;
-      return 0.08;
+      return 0.1;
     }
 
-    // 4. Topic dimming
+    // 4. Time range dimming
+    if (selectedTimeRange != 'All Time') {
+      if (!_nodeMatchesTimeRange(node)) return 0.1;
+    }
+
+    // 5. Topic dimming
     if (selectedTopic != 'All') {
       if (_nodeMatchesTopic(node)) return 1.0;
-      return 0.12;
+      return 0.1;
     }
 
     return 1.0;
@@ -497,7 +525,7 @@ class GraphState extends ChangeNotifier {
     final target = _nodeMap[edge.targetId];
     if (source == null || target == null) return 0.0;
 
-    // Type filter
+    // Type toggle filter: hide edges connected to hidden node types
     if (nodeOpacities[source.id] == 0.0 || nodeOpacities[target.id] == 0.0) {
       return 0.0;
     }
@@ -510,13 +538,10 @@ class GraphState extends ChangeNotifier {
       return 0.05;
     }
 
-    // Search / Topic dimming: inherit the dimmer of the two endpoints
-    if (searchQuery.isNotEmpty || selectedTopic != 'All') {
-      return (nodeOpacities[source.id]!).clamp(0.0, 1.0) *
-          (nodeOpacities[target.id]!).clamp(0.0, 1.0);
-    }
-
-    return 1.0;
+    // Always inherit the visual opacity of both endpoints so dimmed nodes
+    // keep their structural edges visible (just faded).
+    return (nodeOpacities[source.id]!).clamp(0.0, 1.0) *
+        (nodeOpacities[target.id]!).clamp(0.0, 1.0);
   }
 
   bool _nodeMatchesSearch(GraphNodeModel node) {
@@ -553,6 +578,35 @@ class GraphState extends ChangeNotifier {
       return AppData.getArticlesByEntity(node.label).any((a) => a.topic == selectedTopic);
     }
     return false;
+  }
+
+  bool _nodeMatchesTimeRange(GraphNodeModel node) {
+    if (node.isArticle) {
+      final a = AppData.getArticleById(node.domainId);
+      if (a == null) return true;
+      return _dateInRange(a.date);
+    }
+    if (node.isJournalist) {
+      return AppData.getArticlesByAuthor(node.domainId).any((a) => _dateInRange(a.date));
+    }
+    if (node.isEntity) {
+      return AppData.getArticlesByEntity(node.label).any((a) => _dateInRange(a.date));
+    }
+    return true;
+  }
+
+  bool _dateInRange(DateTime date) {
+    final now = DateTime.now();
+    switch (selectedTimeRange) {
+      case 'Last Month':
+        return date.isAfter(now.subtract(const Duration(days: 30)));
+      case 'Last 3 Months':
+        return date.isAfter(now.subtract(const Duration(days: 90)));
+      case 'Last Year':
+        return date.isAfter(now.subtract(const Duration(days: 365)));
+      default:
+        return true;
+    }
   }
 
   String _edgeKey(GraphEdgeModel edge) => '${edge.sourceId}::${edge.targetId}';

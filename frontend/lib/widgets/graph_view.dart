@@ -56,7 +56,7 @@ class _GraphViewState extends State<GraphView>
       builder: (context, _) {
         return InteractiveViewer(
           boundaryMargin: const EdgeInsets.all(200),
-          minScale: 0.4,
+          minScale: 0.3,
           maxScale: 4.0,
           child: SizedBox(
             width: GraphState.canvasWidth,
