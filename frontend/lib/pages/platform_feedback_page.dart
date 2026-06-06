@@ -17,6 +17,25 @@ class _PlatformFeedbackPageState extends State<PlatformFeedbackPage> {
     super.dispose();
   }
 
+  void _handleSubmit() {
+    if (_controller.text.trim().isNotEmpty) {
+      showDialog(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Success'),
+          content: const Text('Thank you for your feedback!'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
+      _controller.clear();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Container(
@@ -95,17 +114,7 @@ class _PlatformFeedbackPageState extends State<PlatformFeedbackPage> {
               SizedBox(
                 width: double.infinity,
                 child: ElevatedButton(
-                  onPressed: () {
-                    if (_controller.text.trim().isNotEmpty) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('Thank you for your feedback!'),
-                          backgroundColor: AppTheme.primaryPurple,
-                        ),
-                      );
-                      _controller.clear();
-                    }
-                  },
+                  onPressed: _handleSubmit,
                   child: const Text('Submit Feedback'),
                 ),
               ),

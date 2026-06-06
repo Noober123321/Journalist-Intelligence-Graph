@@ -43,12 +43,13 @@ class FilterBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       decoration: BoxDecoration(
         color: Colors.white,
         border: Border(bottom: BorderSide(color: AppTheme.borderColor)),
       ),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           // Type toggles
           _buildToggleChip('Journalists', showJournalists, onToggleJournalists),
@@ -56,7 +57,7 @@ class FilterBar extends StatelessWidget {
           _buildToggleChip('Articles', showArticles, onToggleArticles),
           const SizedBox(width: 6),
           _buildToggleChip('Entities', showEntities, onToggleEntities),
-          const VerticalDivider(width: 24, indent: 4, endIndent: 4),
+          const VerticalDivider(width: 24, indent: 6, endIndent: 6),
 
           // Topic dropdown
           _buildDropdown(
@@ -79,7 +80,7 @@ class FilterBar extends StatelessWidget {
           // Search
           Expanded(
             child: Container(
-              height: 32,
+              height: 36,
               padding: const EdgeInsets.symmetric(horizontal: 10),
               decoration: BoxDecoration(
                 color: AppTheme.backgroundCanvas,
@@ -87,12 +88,14 @@ class FilterBar extends StatelessWidget {
                 border: Border.all(color: AppTheme.borderColor),
               ),
               child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   const Icon(Icons.search, size: 16, color: AppTheme.textSecondary),
                   const SizedBox(width: 8),
                   Expanded(
                     child: TextField(
                       controller: searchController,
+                      textAlignVertical: TextAlignVertical.center,
                       decoration: const InputDecoration(
                         hintText: 'Search nodes...',
                         hintStyle: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
@@ -123,7 +126,7 @@ class FilterBar extends StatelessWidget {
       child: GestureDetector(
         onTap: () => onChanged(!value),
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
           decoration: BoxDecoration(
             color: value ? AppTheme.primaryPurpleLight : Colors.transparent,
             borderRadius: BorderRadius.circular(16),
@@ -169,7 +172,7 @@ class FilterBar extends StatelessWidget {
     required IconData icon,
   }) {
     return Container(
-      height: 32,
+      height: 36,
       padding: const EdgeInsets.symmetric(horizontal: 10),
       decoration: BoxDecoration(
         color: AppTheme.backgroundCanvas,
@@ -204,7 +207,7 @@ class FilterBar extends StatelessWidget {
       child: GestureDetector(
         onTap: onClearSelection,
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
           decoration: BoxDecoration(
             color: AppTheme.sentimentNegativeBg,
             borderRadius: BorderRadius.circular(16),

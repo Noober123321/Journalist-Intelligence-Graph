@@ -5,10 +5,18 @@ import '../theme.dart';
 import '../widgets/details_panel.dart';
 import '../widgets/filter_bar.dart';
 import '../widgets/graph_view.dart';
-import '../widgets/world_map_inset.dart';
 
 class GraphPage extends StatefulWidget {
-  const GraphPage({super.key});
+  final Function(String)? onJournalistTap;
+  final Function(String)? onTopicTap;
+  final Function(String)? onEntityTap;
+
+  const GraphPage({
+    super.key,
+    this.onJournalistTap,
+    this.onTopicTap,
+    this.onEntityTap,
+  });
 
   @override
   State<GraphPage> createState() => _GraphPageState();
@@ -17,6 +25,14 @@ class GraphPage extends StatefulWidget {
 class _GraphPageState extends State<GraphPage> {
   late final GraphState _graphState;
   final TextEditingController _searchController = TextEditingController();
+  int _lastDataFingerprint = 0;
+
+  int _computeDataFingerprint() {
+    return AppData.journalists.length +
+        AppData.articles.length * 31 +
+        AppData.entities.length * 97 +
+        AppData.topics.length * 113;
+  }
 
   @override
   void initState() {
@@ -25,6 +41,18 @@ class _GraphPageState extends State<GraphPage> {
     _searchController.addListener(() {
       _graphState.updateSearchQuery(_searchController.text);
     });
+    _lastDataFingerprint = _computeDataFingerprint();
+  }
+
+  @override
+  void didUpdateWidget(covariant GraphPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Rebuild graph whenever AppData contents actually changed.
+    final currentFingerprint = _computeDataFingerprint();
+    if (AppData.journalists.isNotEmpty && currentFingerprint != _lastDataFingerprint) {
+      _lastDataFingerprint = currentFingerprint;
+      _graphState.rebuildFromAppData();
+    }
   }
 
   @override
@@ -34,16 +62,62 @@ class _GraphPageState extends State<GraphPage> {
     super.dispose();
   }
 
+  void _clearAll() {
+    _graphState.selectNode(null);
+    _graphState.updateFilters(
+      showJournalists: true,
+      showArticles: true,
+      showEntities: true,
+      selectedTopic: 'All',
+    );
+    _graphState.updateTimeRange('All Time');
+    _searchController.clear();
+    _graphState.updateSearchQuery('');
+  }
+
   @override
   Widget build(BuildContext context) {
+    // If backend data hasn't arrived yet, show a local loading indicator.
+    if (AppData.journalists.isEmpty) {
+      return Container(
+        color: AppTheme.backgroundCanvas,
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const CircularProgressIndicator(
+                valueColor: AlwaysStoppedAnimation<Color>(AppTheme.primaryPurple),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                'Waiting for graph data from backend...',
+                style: TextStyle(fontSize: 14, color: AppTheme.textMuted),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final state = _graphState;
+
     return Container(
       color: AppTheme.backgroundCanvas,
       child: ListenableBuilder(
-        listenable: _graphState,
+        listenable: state,
         builder: (context, _) {
-          final selectedNode = _graphState.selectedNodeId != null
-              ? _graphState.getNode(_graphState.selectedNodeId!)
+          final selectedNode = state.selectedNodeId != null
+              ? state.getNode(state.selectedNodeId!)
               : null;
+
+          final hasActiveFilters =
+              !state.showJournalists ||
+              !state.showArticles ||
+              !state.showEntities ||
+              state.selectedTopic != 'All' ||
+              state.selectedTimeRange != 'All Time' ||
+              state.searchQuery.isNotEmpty ||
+              state.selectedNodeId != null;
 
           return Row(
             children: [
@@ -53,20 +127,18 @@ class _GraphPageState extends State<GraphPage> {
                   children: [
                     // Top filter & controls bar
                     FilterBar(
-                      showJournalists: _graphState.showJournalists,
-                      showArticles: _graphState.showArticles,
-                      showEntities: _graphState.showEntities,
-                      selectedTopic: _graphState.selectedTopic,
-                      selectedTimeRange: _graphState.selectedTimeRange,
+                      showJournalists: state.showJournalists,
+                      showArticles: state.showArticles,
+                      showEntities: state.showEntities,
+                      selectedTopic: state.selectedTopic,
+                      selectedTimeRange: state.selectedTimeRange,
                       searchController: _searchController,
-                      onToggleJournalists: (v) => _graphState.updateFilters(showJournalists: v),
-                      onToggleArticles: (v) => _graphState.updateFilters(showArticles: v),
-                      onToggleEntities: (v) => _graphState.updateFilters(showEntities: v),
-                      onTopicChanged: (v) => _graphState.updateFilters(selectedTopic: v),
-                      onTimeRangeChanged: (v) => _graphState.updateTimeRange(v),
-                      onClearSelection: _graphState.selectedNodeId != null
-                          ? () => _graphState.selectNode(null)
-                          : null,
+                      onToggleJournalists: (v) => state.updateFilters(showJournalists: v),
+                      onToggleArticles: (v) => state.updateFilters(showArticles: v),
+                      onToggleEntities: (v) => state.updateFilters(showEntities: v),
+                      onTopicChanged: (v) => state.updateFilters(selectedTopic: v),
+                      onTimeRangeChanged: (v) => state.updateTimeRange(v),
+                      onClearSelection: hasActiveFilters ? _clearAll : null,
                     ),
                     // Graph canvas with overlays
                     Expanded(
@@ -82,18 +154,12 @@ class _GraphPageState extends State<GraphPage> {
                           child: Stack(
                             children: [
                               // The network graph
-                              GraphView(state: _graphState),
+                              GraphView(state: state),
                               // Legend overlay (bottom-left)
                               const Positioned(
                                 bottom: 16,
                                 left: 16,
                                 child: _GraphLegend(),
-                              ),
-                              // World map inset (bottom-right)
-                              const Positioned(
-                                bottom: 16,
-                                right: 16,
-                                child: WorldMapInset(),
                               ),
                             ],
                           ),
@@ -104,7 +170,12 @@ class _GraphPageState extends State<GraphPage> {
                 ),
               ),
               // Right-hand details panel
-              DetailsPanel(selectedNode: selectedNode),
+              DetailsPanel(
+                selectedNode: selectedNode,
+                onJournalistTap: widget.onJournalistTap,
+                onTopicTap: widget.onTopicTap,
+                onEntityTap: widget.onEntityTap,
+              ),
             ],
           );
         },

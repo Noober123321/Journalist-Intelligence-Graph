@@ -133,7 +133,11 @@ class _AppShellState extends State<AppShell> {
                         onTopicTap: (name) => _navigateToTopic(name),
                         preselectedName: _selectedTopicName,
                       ),
-                      const GraphPage(),
+                      GraphPage(
+                        onJournalistTap: (id) => _navigateToJournalist(id),
+                        onTopicTap: (name) => _navigateToTopic(name),
+                        onEntityTap: (name) => _navigateToEntity(name),
+                      ),
                       const PlatformFeedbackPage(),
                     ],
                   ),

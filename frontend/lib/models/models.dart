@@ -22,6 +22,18 @@ class Journalist {
   String get initial => name.isNotEmpty ? name[0].toUpperCase() : '?';
 }
 
+class ArticleAuthor {
+  final String id;
+  final String name;
+  final double sentiment;
+
+  ArticleAuthor({
+    required this.id,
+    required this.name,
+    required this.sentiment,
+  });
+}
+
 class Article {
   final String id;
   final String title;
@@ -33,18 +45,20 @@ class Article {
   final String topic;
   final List<MentionedEntity> mentionedEntities;
   final String? url;
+  final List<ArticleAuthor> authors;
 
   Article({
     required this.id,
     required this.title,
-    required this.authorId,
-    required this.authorName,
+    this.authorId = 'Unknown',
+    this.authorName = 'Unknown',
     required this.publisher,
     required this.date,
-    required this.sentiment,
+    this.sentiment = 0.0,
     required this.topic,
     this.mentionedEntities = const [],
     this.url,
+    this.authors = const [],
   });
 }
 
@@ -206,159 +220,13 @@ class GraphEdgeModel {
 class AppData {
   static bool isLoaded = false;
 
-  static List<Journalist> journalists = [
-    Journalist(id: '1', name: 'Anna Mueller', articleCount: 3, avgSentiment: 0.69, topics: ['Finance', 'Technology']),
-    Journalist(id: '2', name: 'Klaus Weber', articleCount: 2, avgSentiment: 0.61, topics: ['Climate', 'Energy']),
-    Journalist(id: '3', name: 'Maria Schmidt', articleCount: 2, avgSentiment: 0.80, topics: ['Culture']),
-    Journalist(id: '4', name: 'Thomas Hoffmann', articleCount: 2, avgSentiment: 0.39, topics: ['Politics']),
-    Journalist(id: '5', name: 'Lisa Mueller', articleCount: 1, avgSentiment: 0.75, topics: ['Technology']),
-  ];
-
-  static List<Article> articles = [
-    Article(
-      id: 'a1',
-      title: 'Interview mit Filmregisseur Tom Tykwer',
-      authorId: '3',
-      authorName: 'Maria Schmidt',
-      publisher: 'Berliner Zeitung',
-      date: DateTime(2024, 3, 12),
-      sentiment: 0.82,
-      topic: 'Culture',
-      mentionedEntities: [
-        MentionedEntity(name: 'Berlin', type: 'Location'),
-        MentionedEntity(name: 'National Gallery', type: 'Organization'),
-      ],
-      url: 'https://example.com/article1',
-    ),
-    Article(
-      id: 'a2',
-      title: 'Neue Solaranlagen in Bayern',
-      authorId: '2',
-      authorName: 'Klaus Weber',
-      publisher: 'Die Zeit',
-      date: DateTime(2024, 3, 5),
-      sentiment: 0.68,
-      topic: 'Energy',
-      mentionedEntities: [
-        MentionedEntity(name: 'Bayern', type: 'Location'),
-        MentionedEntity(name: 'Siemens', type: 'Organization'),
-      ],
-    ),
-    Article(
-      id: 'a3',
-      title: 'AI im Banking: Chancen und Risiken',
-      authorId: '1',
-      authorName: 'Anna Mueller',
-      publisher: 'Der Spiegel',
-      date: DateTime(2024, 3, 1),
-      sentiment: 0.70,
-      topic: 'Technology',
-      mentionedEntities: [
-        MentionedEntity(name: 'Deutsche Bank', type: 'Organization'),
-        MentionedEntity(name: 'Frankfurt', type: 'Location'),
-      ],
-    ),
-    Article(
-      id: 'a4',
-      title: 'Neueste Trends in KI und Machine Learning',
-      authorId: '5',
-      authorName: 'Lisa Mueller',
-      publisher: 'Heise',
-      date: DateTime(2024, 2, 28),
-      sentiment: 0.75,
-      topic: 'Technology',
-      mentionedEntities: [
-        MentionedEntity(name: 'Germany', type: 'Location'),
-      ],
-    ),
-    Article(
-      id: 'a5',
-      title: 'Digitale Transformation des Bankensektors',
-      authorId: '1',
-      authorName: 'Anna Mueller',
-      publisher: 'Der Spiegel',
-      date: DateTime(2024, 2, 20),
-      sentiment: 0.72,
-      topic: 'Finance',
-      mentionedEntities: [
-        MentionedEntity(name: 'ECB', type: 'Organization'),
-        MentionedEntity(name: 'Frankfurt', type: 'Location'),
-      ],
-    ),
-    Article(
-      id: 'a6',
-      title: 'Wahlen in Europa 2024',
-      authorId: '4',
-      authorName: 'Thomas Hoffmann',
-      publisher: 'Sueddeutsche Zeitung',
-      date: DateTime(2024, 2, 15),
-      sentiment: 0.42,
-      topic: 'Politics',
-      mentionedEntities: [
-        MentionedEntity(name: 'EU', type: 'Organization'),
-        MentionedEntity(name: 'European Parliament', type: 'Organization'),
-        MentionedEntity(name: 'Brussels', type: 'Location'),
-      ],
-    ),
-    Article(
-      id: 'a7',
-      title: 'Kunstszene Berlin nach der Pandemie',
-      authorId: '3',
-      authorName: 'Maria Schmidt',
-      publisher: 'Berliner Zeitung',
-      date: DateTime(2024, 2, 1),
-      sentiment: 0.78,
-      topic: 'Culture',
-      mentionedEntities: [
-        MentionedEntity(name: 'Berlin', type: 'Location'),
-        MentionedEntity(name: 'National Gallery', type: 'Organization'),
-      ],
-      url: 'https://example.com/article5',
-    ),
-    Article(
-      id: 'a8',
-      title: 'Politische Krisen in Osteuropa',
-      authorId: '4',
-      authorName: 'Thomas Hoffmann',
-      publisher: 'Sueddeutsche Zeitung',
-      date: DateTime(2024, 1, 20),
-      sentiment: 0.35,
-      topic: 'Politics',
-      mentionedEntities: [
-        MentionedEntity(name: 'Poland', type: 'Location'),
-        MentionedEntity(name: 'EU', type: 'Organization'),
-      ],
-    ),
-  ];
-
-  static List<Entity> entities = [
-    Entity(id: 'e1', name: 'Berlin', type: 'Location', mentions: 3, articleIds: ['a1', 'a7']),
-    Entity(id: 'e2', name: 'ECB', type: 'Organization', mentions: 1, articleIds: ['a5']),
-    Entity(id: 'e3', name: 'Deutsche Bank', type: 'Organization', mentions: 1, articleIds: ['a3']),
-    Entity(id: 'e4', name: 'Frankfurt', type: 'Location', mentions: 1, articleIds: ['a3', 'a5']),
-    Entity(id: 'e5', name: 'Greenpeace', type: 'Organization', mentions: 1, articleIds: []),
-    Entity(id: 'e6', name: 'Germany', type: 'Location', mentions: 1, articleIds: ['a4']),
-    Entity(id: 'e7', name: 'Bayern', type: 'Location', mentions: 1, articleIds: ['a2']),
-    Entity(id: 'e8', name: 'Siemens', type: 'Organization', mentions: 1, articleIds: ['a2']),
-    Entity(id: 'e9', name: 'National Gallery', type: 'Organization', mentions: 1, articleIds: ['a1', 'a7']),
-    Entity(id: 'e10', name: 'Tom Tykwer', type: 'Person', mentions: 1, articleIds: ['a1']),
-    Entity(id: 'e11', name: 'Poland', type: 'Location', mentions: 1, articleIds: ['a8']),
-    Entity(id: 'e12', name: 'EU', type: 'Organization', mentions: 1, articleIds: ['a6', 'a8']),
-    Entity(id: 'e13', name: 'European Parliament', type: 'Organization', mentions: 1, articleIds: ['a6']),
-    Entity(id: 'e14', name: 'Brussels', type: 'Location', mentions: 1, articleIds: ['a6']),
-  ];
-
-  static List<Topic> topics = [
-    Topic(id: 't1', name: 'Finance', articleCount: 2),
-    Topic(id: 't2', name: 'Culture', articleCount: 2),
-    Topic(id: 't3', name: 'Politics', articleCount: 2),
-    Topic(id: 't4', name: 'Technology', articleCount: 2),
-    Topic(id: 't5', name: 'Climate', articleCount: 1),
-    Topic(id: 't6', name: 'Energy', articleCount: 1),
-  ];
+  static List<Journalist> journalists = [];
+  static List<Article> articles = [];
+  static List<Entity> entities = [];
+  static List<Topic> topics = [];
 
   static List<Article> getArticlesByAuthor(String authorId) {
-    return articles.where((a) => a.authorId == authorId).toList();
+    return articles.where((a) => a.authors.any((auth) => auth.id == authorId)).toList();
   }
 
   static List<Article> getArticlesByEntity(String entityName) {

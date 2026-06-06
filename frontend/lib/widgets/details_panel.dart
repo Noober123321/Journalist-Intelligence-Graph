@@ -4,10 +4,22 @@ import '../theme.dart';
 
 /// Persistent side panel that displays rich details for the currently selected
 /// graph node (journalist, article, or entity).
+///
+/// All navigable elements (author names, topics, entity chips, article rows)
+/// are tappable and invoke the provided callbacks.
 class DetailsPanel extends StatelessWidget {
   final GraphNodeModel? selectedNode;
+  final Function(String)? onJournalistTap;
+  final Function(String)? onTopicTap;
+  final Function(String)? onEntityTap;
 
-  const DetailsPanel({super.key, this.selectedNode});
+  const DetailsPanel({
+    super.key,
+    this.selectedNode,
+    this.onJournalistTap,
+    this.onTopicTap,
+    this.onEntityTap,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -206,9 +218,25 @@ class DetailsPanel extends StatelessWidget {
           'Written by ${a.authorName} covering ${a.topic}.',
         ),
         const SizedBox(height: 20),
-        _buildStatRow('Author', a.authorName, Icons.person_outline),
+        // Clickable author
+        _buildClickableStatRow(
+          label: 'Author',
+          value: a.authorName,
+          icon: Icons.person_outline,
+          onTap: onJournalistTap != null
+              ? () => onJournalistTap!(a.authorId)
+              : null,
+        ),
         const SizedBox(height: 12),
-        _buildStatRow('Topic', a.topic, Icons.topic_outlined),
+        // Clickable topic
+        _buildClickableStatRow(
+          label: 'Topic',
+          value: a.topic,
+          icon: Icons.topic_outlined,
+          onTap: onTopicTap != null
+              ? () => onTopicTap!(a.topic)
+              : null,
+        ),
         const SizedBox(height: 12),
         _buildStatRow('Sentiment', a.sentiment.toStringAsFixed(2), Icons.sentiment_satisfied_outlined, valueColor: sentimentColor),
         const SizedBox(height: 12),
@@ -223,20 +251,11 @@ class DetailsPanel extends StatelessWidget {
             spacing: 6,
             runSpacing: 6,
             children: a.mentionedEntities.map((e) {
-              return Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: AppTheme.entityTypeBg,
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Text(
-                  '${e.name} (${e.type})',
-                  style: const TextStyle(
-                    fontSize: 11,
-                    color: AppTheme.entityTypeColor,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
+              return _buildEntityChip(
+                label: '${e.name} (${e.type})',
+                onTap: onEntityTap != null
+                    ? () => onEntityTap!(e.name)
+                    : null,
               );
             }).toList(),
           ),
@@ -258,7 +277,13 @@ class DetailsPanel extends StatelessWidget {
           '${e.name} is a ${e.type.toLowerCase()} mentioned across ${e.mentions} articles.',
         ),
         const SizedBox(height: 20),
-        _buildStatRow('Type', e.type, Icons.label_outline),
+        // Clickable type filter
+        _buildClickableStatRow(
+          label: 'Type',
+          value: e.type,
+          icon: Icons.label_outline,
+          onTap: null, // type filter would need a different callback; keep non-interactive for now
+        ),
         const SizedBox(height: 12),
         _buildStatRow('Mentions', '${e.mentions}', Icons.format_quote_outlined),
         const SizedBox(height: 12),
@@ -311,6 +336,87 @@ class DetailsPanel extends StatelessWidget {
         ),
       ],
     );
+  }
+
+  /// A stat row where the value is tappable (e.g. author name, topic).
+  Widget _buildClickableStatRow({
+    required String label,
+    required String value,
+    required IconData icon,
+    VoidCallback? onTap,
+  }) {
+    return Row(
+      children: [
+        Icon(icon, size: 16, color: AppTheme.textSecondary),
+        const SizedBox(width: 8),
+        Text(
+          label,
+          style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+        ),
+        const Spacer(),
+        if (onTap != null)
+          MouseRegion(
+            cursor: SystemMouseCursors.click,
+            child: GestureDetector(
+              onTap: onTap,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: AppTheme.primaryPurpleLight,
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(color: AppTheme.primaryPurple.withValues(alpha: 0.2)),
+                ),
+                child: Text(
+                  value,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: AppTheme.primaryPurple,
+                  ),
+                ),
+              ),
+            ),
+          )
+        else
+          Text(
+            value,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              color: AppTheme.textPrimary,
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildEntityChip({required String label, VoidCallback? onTap}) {
+    final chip = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: AppTheme.entityTypeBg,
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Text(
+        label,
+        style: const TextStyle(
+          fontSize: 11,
+          color: AppTheme.entityTypeColor,
+          fontWeight: FontWeight.w500,
+        ),
+      ),
+    );
+
+    if (onTap != null) {
+      return MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          onTap: onTap,
+          child: chip,
+        ),
+      );
+    }
+    return chip;
   }
 
   Widget _buildSectionTitle(String text) {

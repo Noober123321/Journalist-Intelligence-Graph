@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../models/models.dart';
 import '../theme.dart';
+import '../widgets/detail_dialogs.dart';
 
 class TopicsPage extends StatefulWidget {
   final Function(String) onTopicTap;
@@ -184,7 +185,7 @@ class _TopicsPageState extends State<TopicsPage> {
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       child: GestureDetector(
-        onTap: () => widget.onTopicTap(topic.name),
+        onTap: () => DetailDialogs.showTopicDetail(context, topic.name),
         child: Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(

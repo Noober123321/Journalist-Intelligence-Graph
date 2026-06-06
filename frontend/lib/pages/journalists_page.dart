@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../models/models.dart';
+import '../services/data_service.dart';
 import '../theme.dart';
 import '../widgets/detail_dialogs.dart';
 import '../widgets/shared_widgets.dart';
@@ -37,11 +38,7 @@ class _JournalistsPageState extends State<JournalistsPage> {
         }
         final j = journalist;
         if (j != null) {
-          DetailDialogs.showJournalistDetail(
-            context,
-            j,
-            () => widget.onJournalistTap(j.id),
-          );
+          DetailDialogs.showJournalistDetail(context, j);
         }
       }
     });
@@ -196,12 +193,11 @@ class _JournalistsPageState extends State<JournalistsPage> {
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       child: GestureDetector(
-        onTap: () {
-          DetailDialogs.showJournalistDetail(
-            context,
-            j,
-            () => widget.onJournalistTap(j.id),
-          );
+        onTap: () async {
+          final wasDeleted = await DetailDialogs.showJournalistDetail(context, j);
+          if (wasDeleted && mounted) {
+            setState(() {});
+          }
         },
         child: Container(
           padding: const EdgeInsets.all(16),
@@ -226,6 +222,12 @@ class _JournalistsPageState extends State<JournalistsPage> {
                         color: AppTheme.textPrimary,
                       ),
                     ),
+                  ),
+                  IconButton(
+                    onPressed: () => _confirmDelete(j),
+                    icon: const Icon(Icons.delete_outline, size: 18, color: AppTheme.sentimentNegative),
+                    tooltip: 'Delete journalist',
+                    splashRadius: 20,
                   ),
                 ],
               ),
@@ -276,12 +278,57 @@ class _JournalistsPageState extends State<JournalistsPage> {
               const SizedBox(height: 12),
               Wrap(
                 spacing: 8,
-                children: j.topics.map((t) => TopicChip(label: t)).toList(),
+                children: j.topics.map((t) => TopicChip(label: t, onTap: () => DetailDialogs.showTopicDetail(context, t))).toList(),
               ),
             ],
           ),
         ),
       ),
     );
+  }
+
+  Future<void> _confirmDelete(Journalist j) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete Journalist'),
+        content: const Text(
+          'Are you sure? This will remove the journalist, all their articles, and any unused entities.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: TextButton.styleFrom(foregroundColor: AppTheme.sentimentNegative),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true) return;
+
+    final success = await DataService.deleteJournalist(j.id);
+    if (success) {
+      await DataService.loadAllData();
+      if (mounted) {
+        setState(() {});
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Journalist deleted successfully'),
+            backgroundColor: AppTheme.primaryPurple,
+          ),
+        );
+      }
+    } else {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Failed to delete journalist')),
+        );
+      }
+    }
   }
 }

@@ -32,17 +32,23 @@ class JournalistProfile(BaseModel):
     avg_sentiment: float
     topics: List[str]
 
+class ArticleAuthor(BaseModel):
+    id: str
+    name: str
+    sentiment: float
+
 class ArticleData(BaseModel):
     id: str
     title: str
     url: str
     date: str
-    sentiment: float
-    journalist_id: str
-    journalist_name: str
+    sentiment: float = 0.0
+    journalist_id: str = "Unknown"
+    journalist_name: str = "Unknown"
     source: str
     topics: List[str]
     entities: List[Dict[str, str]]
+    authors: List[ArticleAuthor] = []
 
 class EntityData(BaseModel):
     name: str
@@ -119,36 +125,43 @@ async def get_journalist_detail(journalist_id: str):
         session.close()
 
 @app.get("/api/articles", response_model=List[ArticleData])
-async def get_articles(limit: int = 50):
+async def get_articles(limit: int = 10000):
     session = driver.session()
     try:
         query = """
         MATCH (a:Article)
-        OPTIONAL MATCH (j:Journalist)-[r:WROTE]->(a)
         OPTIONAL MATCH (a)-[:PUBLISHED_IN]->(s:Source)
         OPTIONAL MATCH (a)-[:HAS_TOPIC]->(t:Topic)
         OPTIONAL MATCH (a)-[:MENTIONS]->(e:Entity)
-        WITH a, j, r, s, COLLECT(DISTINCT t.name) as topics, COLLECT(DISTINCT {name: e.name, type: e.type}) as entities
+        WITH a, s,
+             COLLECT(DISTINCT t.name) as topics,
+             COLLECT(DISTINCT {name: e.name, type: e.type}) as entities
+        OPTIONAL MATCH (j:Journalist)-[r:WROTE]->(a)
+        WITH a, s, topics, entities,
+             COLLECT(CASE WHEN j IS NOT NULL THEN {id: j.id, name: j.name, sentiment: r.sentiment} END) as raw_authors
         RETURN a.id as id, a.title as title, a.url as url, a.date as date,
-               r.sentiment as sentiment, j.id as journalist_id, j.name as journalist_name,
-               s.name as source, topics, entities
+               s.name as source, topics, entities,
+               [auth IN raw_authors WHERE auth IS NOT NULL] as authors
         ORDER BY a.date DESC
         LIMIT $limit
         """
         result = session.run(query, limit=limit)
         articles = []
         for record in result:
+            authors = [a for a in (record['authors'] or []) if a and a.get('id')]
+            first = authors[0] if authors else None
             articles.append(ArticleData(
                 id=record['id'],
                 title=record['title'],
                 url=record['url'],
                 date=record['date'],
-                sentiment=round(record['sentiment'], 2) if record['sentiment'] else 0,
-                journalist_id=record['journalist_id'] or "Unknown",
-                journalist_name=record['journalist_name'] or "Unknown",
+                sentiment=round(first['sentiment'], 2) if first else 0.0,
+                journalist_id=first['id'] if first else "Unknown",
+                journalist_name=first['name'] if first else "Unknown",
                 source=record['source'] or "Unknown",
                 topics=record['topics'] or [],
-                entities=record['entities'] or []
+                entities=record['entities'] or [],
+                authors=authors
             ))
         return articles
     finally:
@@ -266,30 +279,35 @@ async def get_topic_articles(topic_name: str):
         query = """
         MATCH (t:Topic {name: $topic_name})
         OPTIONAL MATCH (a:Article)-[:HAS_TOPIC]->(t)
-        OPTIONAL MATCH (j:Journalist)-[r:WROTE]->(a)
         OPTIONAL MATCH (a)-[:PUBLISHED_IN]->(s:Source)
         OPTIONAL MATCH (a)-[:MENTIONS]->(e:Entity)
-        WITH a, j, r, s, COLLECT(DISTINCT {name: e.name, type: e.type}) as entities
+        WITH a, s, COLLECT(DISTINCT {name: e.name, type: e.type}) as entities
+        OPTIONAL MATCH (j:Journalist)-[r:WROTE]->(a)
+        WITH a, s, entities,
+             COLLECT(CASE WHEN j IS NOT NULL THEN {id: j.id, name: j.name, sentiment: r.sentiment} END) as raw_authors
         RETURN a.id as id, a.title as title, a.url as url, a.date as date,
-               r.sentiment as sentiment, j.id as journalist_id, j.name as journalist_name,
-               s.name as source, [$topic_name] as topics, entities
+               s.name as source, [$topic_name] as topics, entities,
+               [auth IN raw_authors WHERE auth IS NOT NULL] as authors
         ORDER BY a.date DESC
         """
         result = session.run(query, topic_name=topic_name)
         articles = []
         for record in result:
             if record['id']:
+                authors = [a for a in (record['authors'] or []) if a and a.get('id')]
+                first = authors[0] if authors else None
                 articles.append(ArticleData(
                     id=record['id'],
                     title=record['title'],
                     url=record['url'],
                     date=record['date'],
-                    sentiment=round(record['sentiment'], 2) if record['sentiment'] else 0,
-                    journalist_id=record['journalist_id'] or "Unknown",
-                    journalist_name=record['journalist_name'] or "Unknown",
+                    sentiment=round(first['sentiment'], 2) if first else 0.0,
+                    journalist_id=first['id'] if first else "Unknown",
+                    journalist_name=first['name'] if first else "Unknown",
                     source=record['source'] or "Unknown",
                     topics=[topic_name],
-                    entities=record['entities'] or []
+                    entities=record['entities'] or [],
+                    authors=authors
                 ))
         return articles
     finally:
@@ -320,6 +338,43 @@ async def get_stats():
         }
     finally:
         session.close()
+
+@app.delete("/api/journalists/{journalist_id}")
+async def delete_journalist(journalist_id: str):
+    """Delete a journalist, all their articles, and any orphaned entities."""
+    session = driver.session()
+    try:
+        query = """
+        MATCH (j:Journalist {id: $journalist_id})
+        OPTIONAL MATCH (j)-[:WROTE]->(a:Article)
+        WITH j, COLLECT(DISTINCT a) AS articles
+        OPTIONAL MATCH (a)-[:MENTIONS]->(e:Entity)
+        WHERE a IN articles
+        WITH j, articles, COLLECT(DISTINCT e) AS entities
+        DETACH DELETE j
+        WITH articles, entities
+        UNWIND articles AS article
+        DETACH DELETE article
+        WITH entities
+        UNWIND entities AS entity
+        OPTIONAL MATCH (entity)<-[:MENTIONS]-(remainingArticle:Article)
+        WITH entity, COUNT(remainingArticle) AS remainingCount
+        WHERE remainingCount = 0
+        DETACH DELETE entity
+        """
+        result = session.run(query, journalist_id=journalist_id)
+        summary = result.consume()
+        if summary.counters.nodes_deleted == 0:
+            raise HTTPException(status_code=404, detail="Journalist not found")
+        return {"status": "deleted"}
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Error deleting journalist: {e}")
+        raise HTTPException(status_code=500, detail="Failed to delete journalist")
+    finally:
+        session.close()
+
 
 @app.on_event("shutdown")
 async def shutdown_event():

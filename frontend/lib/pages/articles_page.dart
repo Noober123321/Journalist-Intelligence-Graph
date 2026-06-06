@@ -224,16 +224,7 @@ class _ArticlesPageState extends State<ArticlesPage> {
       cursor: SystemMouseCursors.click,
       child: GestureDetector(
         onTap: () {
-          DetailDialogs.showArticleDetail(
-            context,
-            article,
-            onAuthorTap: () => widget.onAuthorTap(article.authorId),
-            onEntityTap: () {
-              if (article.mentionedEntities.isNotEmpty) {
-                widget.onEntityTap(article.mentionedEntities.first.name);
-              }
-            },
-          );
+          DetailDialogs.showArticleDetail(context, article);
         },
         child: Container(
           margin: const EdgeInsets.only(bottom: 12),

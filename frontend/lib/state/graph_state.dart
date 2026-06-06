@@ -78,6 +78,32 @@ class GraphState extends ChangeNotifier {
     _recalculateOpacities();
   }
 
+  /// Rebuilds the entire graph from [AppData].
+  /// Call this when the backend data has been refreshed.
+  void rebuildFromAppData() {
+    nodes.clear();
+    edges.clear();
+    _nodeMap.clear();
+    _edgeKeys.clear();
+    _adjacency.clear();
+
+    // Reset filters to default so the rebuilt graph starts clean
+    showJournalists = true;
+    showArticles = true;
+    showEntities = true;
+    selectedTopic = 'All';
+    selectedTimeRange = 'All Time';
+    selectedNodeId = null;
+    searchQuery = '';
+
+    _buildGraphFromAppData();
+    _precomputeAdjacency();
+    _initAnchorPositions();
+    _warmUpSimulation(ticks: 100);
+    _recalculateOpacities();
+    notifyListeners();
+  }
+
   /// Rebuilds the graph from [AppData] static collections.
   void _buildGraphFromAppData() {
     nodes.clear();
@@ -123,26 +149,34 @@ class GraphState extends ChangeNotifier {
     }
 
     // --- Articles -----------------------------------------------------------
+    final _articlesWithJournalistEdge = <String>{};
     for (final a in AppData.articles) {
       final startPos = canvasCenter +
           Offset(rng.nextDouble() * 4 - 2, rng.nextDouble() * 4 - 2);
 
-      // Resolve journalist connection robustly:
-      // 1. Try matching by authorId (preferred)
-      // 2. Fallback to authorName if ID doesn't match any known journalist
-      String? journalistNodeId;
-      final byId = _nodeMap['j_${a.authorId}'];
-      if (byId != null && byId.isJournalist) {
-        journalistNodeId = byId.id;
-      } else {
-        final byName = _firstWhereOrNull(
-          AppData.journalists,
-          (j) => j.name.toLowerCase() == a.authorName.toLowerCase(),
-        );
-        if (byName != null) {
-          journalistNodeId = 'j_${byName.id}';
+      // Build edges for ALL authors returned by the backend.
+      final authorNodeIds = <String>{};
+      for (final author in a.authors) {
+        String? nodeId;
+        final byId = _nodeMap['j_${author.id}'];
+        if (byId != null && byId.isJournalist) {
+          nodeId = byId.id;
+        } else {
+          final byName = _firstWhereOrNull(
+            AppData.journalists,
+            (j) => j.name.toLowerCase() == author.name.toLowerCase(),
+          );
+          if (byName != null) {
+            nodeId = 'j_${byName.id}';
+          }
+        }
+        if (nodeId != null) {
+          authorNodeIds.add(nodeId);
         }
       }
+
+      // Primary parent for article node positioning = first valid author.
+      final primaryAuthorNodeId = authorNodeIds.isNotEmpty ? authorNodeIds.first : null;
 
       final node = GraphNodeModel(
         id: 'a_${a.id}',
@@ -156,18 +190,28 @@ class GraphState extends ChangeNotifier {
         ),
         mass: 2.5,
         radius: 16,
-        parentId: journalistNodeId,
+        parentId: primaryAuthorNodeId,
         sentiment: a.sentiment,
         topics: [a.topic],
       );
       _addNode(node);
 
-      if (journalistNodeId != null) {
-        _addEdge(GraphEdgeModel(
-          sourceId: journalistNodeId,
-          targetId: 'a_${a.id}',
-          sentiment: a.sentiment,
-        ));
+      // Create one edge per unique journalist→article relationship.
+      for (final journalistNodeId in authorNodeIds) {
+        final edgeKey = '${journalistNodeId}::a_${a.id}';
+        if (!_articlesWithJournalistEdge.contains(edgeKey)) {
+          _articlesWithJournalistEdge.add(edgeKey);
+          // Use the sentiment belonging to this specific author.
+          final author = a.authors.firstWhere(
+            (auth) => 'j_${auth.id}' == journalistNodeId,
+            orElse: () => ArticleAuthor(id: '', name: '', sentiment: a.sentiment),
+          );
+          _addEdge(GraphEdgeModel(
+            sourceId: journalistNodeId,
+            targetId: 'a_${a.id}',
+            sentiment: author.sentiment,
+          ));
+        }
       }
     }
 
@@ -556,7 +600,7 @@ class GraphState extends ChangeNotifier {
       final a = AppData.getArticleById(node.domainId);
       if (a != null) {
         if (a.title.toLowerCase().contains(q)) return true;
-        if (a.authorName.toLowerCase().contains(q)) return true;
+        if (a.authors.any((auth) => auth.name.toLowerCase().contains(q))) return true;
         if (a.topic.toLowerCase().contains(q)) return true;
       }
     } else if (node.isEntity) {

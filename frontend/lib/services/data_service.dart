@@ -29,7 +29,6 @@ class DataService {
       AppData.isLoaded = true;
       return true;
     } catch (e) {
-      // Keep the static fallback data already present in AppData.
       AppData.isLoaded = true;
       return false;
     }
@@ -65,23 +64,34 @@ class DataService {
           );
         }).toList();
 
+        final authors = (a['authors'] as List<dynamic>? ?? []).map((auth) {
+          return ArticleAuthor(
+            id: auth['id'] as String? ?? 'Unknown',
+            name: auth['name'] as String? ?? 'Unknown',
+            sentiment: (auth['sentiment'] as num?)?.toDouble() ?? 0.0,
+          );
+        }).toList();
+
         final dateStr = a['date'] as String? ?? '';
-        final date = DateTime.tryParse(dateStr) ?? DateTime(2024, 1, 1);
+        final date = DateTime.tryParse(dateStr) ?? DateTime(1970, 1, 1);
 
         final topics = (a['topics'] as List<dynamic>? ?? []);
         final topic = topics.isNotEmpty ? topics.first as String : 'Unknown';
 
+        final firstAuthor = authors.isNotEmpty ? authors.first : null;
+
         return Article(
           id: a['id'] as String,
           title: a['title'] as String,
-          authorId: a['journalist_id'] as String? ?? 'Unknown',
-          authorName: a['journalist_name'] as String? ?? 'Unknown',
+          authorId: firstAuthor?.id ?? a['journalist_id'] as String? ?? 'Unknown',
+          authorName: firstAuthor?.name ?? a['journalist_name'] as String? ?? 'Unknown',
           publisher: a['source'] as String? ?? 'Unknown',
           date: date,
-          sentiment: (a['sentiment'] as num?)?.toDouble() ?? 0.0,
+          sentiment: firstAuthor?.sentiment ?? (a['sentiment'] as num?)?.toDouble() ?? 0.0,
           topic: topic,
           mentionedEntities: entities,
           url: a['url'] as String?,
+          authors: authors,
         );
       }).toList();
     } else {
@@ -106,6 +116,15 @@ class DataService {
       }).toList();
     } else {
       throw Exception('Failed to load entities: ${response.statusCode}');
+    }
+  }
+
+  static Future<bool> deleteJournalist(String id) async {
+    try {
+      final response = await http.delete(Uri.parse('$baseUrl/api/journalists/$id'));
+      return response.statusCode == 200;
+    } catch (e) {
+      return false;
     }
   }
 

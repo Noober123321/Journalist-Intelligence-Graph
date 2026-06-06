@@ -70,11 +70,17 @@ class LoadDataPage extends StatelessWidget {
                 width: double.infinity,
                 child: ElevatedButton.icon(
                   onPressed: () {
-                    // Trigger pipeline action
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Pipeline triggered successfully!'),
-                        backgroundColor: AppTheme.primaryPurple,
+                    showDialog(
+                      context: context,
+                      builder: (ctx) => AlertDialog(
+                        title: const Text('Pipeline'),
+                        content: const Text('This feature is not done yet!'),
+                        actions: [
+                          TextButton(
+                            onPressed: () => Navigator.pop(ctx),
+                            child: const Text('OK'),
+                          ),
+                        ],
                       ),
                     );
                   },

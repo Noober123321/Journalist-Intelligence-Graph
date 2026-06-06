@@ -36,11 +36,7 @@ class _EntitiesPageState extends State<EntitiesPage> {
           entity = null;
         }
         if (entity != null) {
-          DetailDialogs.showEntityDetail(
-            context,
-            entity,
-            onArticleTap: () {},
-          );
+          DetailDialogs.showEntityDetail(context, entity);
         }
       }
     });
@@ -200,11 +196,7 @@ class _EntitiesPageState extends State<EntitiesPage> {
       cursor: SystemMouseCursors.click,
       child: GestureDetector(
         onTap: () {
-          DetailDialogs.showEntityDetail(
-            context,
-            entity,
-            onArticleTap: () {},
-          );
+          DetailDialogs.showEntityDetail(context, entity);
         },
         child: Container(
           margin: const EdgeInsets.only(bottom: 10),
