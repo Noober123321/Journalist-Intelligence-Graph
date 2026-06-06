@@ -18,34 +18,30 @@ class GraphState extends ChangeNotifier {
   static final Offset canvasCenter =
       Offset(canvasWidth / 2, canvasHeight / 2);
 
-  // Repulsion (Coulomb-like): F = kRepel * m1 * m2 / d^2
-  // Reduced for much calmer nodes
-  static const double kRepel = 200.0;
+  // Gentle repulsion: just enough to prevent overlap
+  static const double kRepel = 150.0;
   static const double minRepelDist = 15.0;
-  // Maximum distance at which repulsion is calculated (spatial grid optimization)
   static const double maxRepelDist = 150.0;
 
-  // Spring: F = kSpring * (d - restLength)
-  // Weakened so connected nodes stay close without pulling hard
-  static const double kSpringJournalistArticle = 0.08;
-  static const double restLengthJournalistArticle = 45.0;
+  // Gentle springs: keep connections visible but not tight
+  static const double kSpringJournalistArticle = 0.06;
+  static const double restLengthJournalistArticle = 55.0;
 
   static const double kSpringArticleEntity = 0.04;
-  static const double restLengthArticleEntity = 35.0;
+  static const double restLengthArticleEntity = 45.0;
 
-  // Anchor (journalists pull toward their fixed ring positions)
-  static const double kAnchor = 0.06;
+  // Anchor: very gentle pull toward ring position
+  static const double kAnchor = 0.04;
 
-  // Centroid (shared entities pull toward the average of their articles)
+  // Centroid: very gentle pull for shared entities
   static const double kCentroid = 0.02;
 
-  // Weak global center gravity to keep the graph on screen
-  static const double kCenterGravity = 0.001;
+  // Center gravity: almost zero
+  static const double kCenterGravity = 0.0005;
 
-  // Velocity damping and caps
-  // Higher damping + lower max velocity = nodes settle quickly and barely move
-  static const double damping = 0.96;
-  static const double maxVelocity = 8.0;
+  // High damping + low cap = settles quickly, minimal drift
+  static const double damping = 0.97;
+  static const double maxVelocity = 4.0;
 
   // -------------------------------------------------------------------------
   // Mutable collections
@@ -84,8 +80,7 @@ class GraphState extends ChangeNotifier {
     _buildGraphFromAppData();
     _precomputeAdjacency();
     _initAnchorPositions();
-    // Adaptive warm-up: fewer ticks for huge graphs, more for small ones
-    final tickCount = min(100, max(30, nodes.length ~/ 50));
+    final tickCount = min(60, max(20, nodes.length ~/ 50));
     _warmUpSimulation(ticks: tickCount);
     _recalculateOpacities();
   }
@@ -111,32 +106,38 @@ class GraphState extends ChangeNotifier {
     _buildGraphFromAppData();
     _precomputeAdjacency();
     _initAnchorPositions();
-    final tickCount = min(100, max(30, nodes.length ~/ 50));
+    final tickCount = min(60, max(20, nodes.length ~/ 50));
     _warmUpSimulation(ticks: tickCount);
     _recalculateOpacities();
     notifyListeners();
   }
 
   /// Rebuilds the graph from [AppData] static collections.
-  /// Uses deterministic layout instead of random jitter.
+  /// Uses a sorted, clustered layout to keep connections short and readable.
   void _buildGraphFromAppData() {
     nodes.clear();
     edges.clear();
     _nodeMap.clear();
     _edgeKeys.clear();
 
-    // --- Journalists --------------------------------------------------------
+    // --- Journalists: sorted by article count, placed on outer ring ---
     final journalistCount = AppData.journalists.length;
+    const outerRadius = 260.0;
     final angleStep = (2 * pi) / (journalistCount == 0 ? 1 : journalistCount);
-    const anchorRadius = 160.0;
+
+    // Sort so journalists with more articles get defined positions
+    final sortedJournalists = [...AppData.journalists]
+      ..sort((a, b) => b.articleCount.compareTo(a.articleCount));
+
+    // Map from original journalist index to sorted position
+    final journalistAngleMap = <String, double>{};
 
     for (int i = 0; i < journalistCount; i++) {
-      final j = AppData.journalists[i];
+      final j = sortedJournalists[i];
+      final angle = i * angleStep;
+      journalistAngleMap[j.id] = angle;
       final anchor = canvasCenter +
-          Offset(
-            cos(i * angleStep) * anchorRadius,
-            sin(i * angleStep) * anchorRadius,
-          );
+          Offset(cos(angle) * outerRadius, sin(angle) * outerRadius);
 
       final node = GraphNodeModel(
         id: 'j_${j.id}',
@@ -153,95 +154,65 @@ class GraphState extends ChangeNotifier {
       _addNode(node);
     }
 
-    // --- Articles -----------------------------------------------------------
+    // --- Articles: grouped in arcs around their primary journalist ---
     final articlesWithJournalistEdge = <String>{};
-    for (int i = 0; i < AppData.articles.length; i++) {
-      final a = AppData.articles[i];
+    final articlesByJournalist = <String, List<Article>>{};
+    final orphanArticles = <Article>[];
 
-      // Build edges for ALL authors returned by the backend.
-      final authorNodeIds = <String>{};
-      for (final author in a.authors) {
-        String? nodeId;
-        final byId = _nodeMap['j_${author.id}'];
-        if (byId != null && byId.isJournalist) {
-          nodeId = byId.id;
-        } else {
-          final byName = AppData.journalistMap.values.firstWhere(
-            (j) => j.name.toLowerCase() == author.name.toLowerCase(),
-            orElse: () => Journalist(id: '', name: '', articleCount: 0, avgSentiment: 0, topics: []),
-          );
-          if (byName.id.isNotEmpty) {
-            nodeId = 'j_${byName.id}';
-          }
-        }
-        if (nodeId != null) {
-          authorNodeIds.add(nodeId);
-        }
-      }
-
-      // Primary parent for article node positioning = first valid author.
-      final primaryAuthorNodeId = authorNodeIds.isNotEmpty ? authorNodeIds.first : null;
-      final primaryAuthor = primaryAuthorNodeId != null ? _nodeMap[primaryAuthorNodeId] : null;
-
-      // Deterministic start position near primary author (or center if orphan)
-      Offset startPos;
-      if (primaryAuthor != null) {
-        final offsetAngle = (i % 12) * (pi / 6);
-        const offsetDist = 50.0;
-        startPos = primaryAuthor.position + Offset(
-          cos(offsetAngle) * offsetDist,
-          sin(offsetAngle) * offsetDist,
-        );
+    for (final a in AppData.articles) {
+      final primaryAuthor = a.authors.isNotEmpty ? a.authors.first : null;
+      final jId = primaryAuthor?.id ?? a.authorId;
+      if (jId != 'Unknown' && journalistAngleMap.containsKey(jId)) {
+        articlesByJournalist.putIfAbsent(jId, () => []).add(a);
       } else {
-        startPos = canvasCenter + Offset(
-          (i % 5 - 2) * 30.0,
-          (i ~/ 5) * 30.0,
-        );
-      }
-
-      final node = GraphNodeModel(
-        id: 'a_${a.id}',
-        domainId: a.id,
-        label: '',
-        type: NodeType.article,
-        position: startPos,
-        velocity: Offset.zero,
-        mass: 2.5,
-        radius: 16,
-        parentId: primaryAuthorNodeId,
-        sentiment: a.sentiment,
-        topics: [a.topic],
-      );
-      _addNode(node);
-
-      // Create one edge per unique journalist->article relationship.
-      for (final journalistNodeId in authorNodeIds) {
-        final edgeKey = '$journalistNodeId::a_${a.id}';
-        if (!articlesWithJournalistEdge.contains(edgeKey)) {
-          articlesWithJournalistEdge.add(edgeKey);
-          // Use the sentiment belonging to this specific author.
-          final author = a.authors.firstWhere(
-            (auth) => 'j_${auth.id}' == journalistNodeId,
-            orElse: () => ArticleAuthor(id: '', name: '', sentiment: a.sentiment),
-          );
-          _addEdge(GraphEdgeModel(
-            sourceId: journalistNodeId,
-            targetId: 'a_${a.id}',
-            sentiment: author.sentiment,
-          ));
-        }
+        orphanArticles.add(a);
       }
     }
 
-    // --- Entities -----------------------------------------------------------
+    // Place articles in sorted arcs around each journalist
+    for (final entry in articlesByJournalist.entries) {
+      final jId = entry.key;
+      final articles = entry.value;
+      final jAngle = journalistAngleMap[jId]!;
+      final jNode = _nodeMap['j_$jId'];
+      if (jNode == null) continue;
+
+      // Sort by date so arc has some order
+      articles.sort((a, b) => a.date.compareTo(b.date));
+
+      // Each journalist gets a sector of the circle
+      final sectorWidth = angleStep * 0.75;
+      const articleRadius = 100.0;
+
+      for (int ai = 0; ai < articles.length; ai++) {
+        final a = articles[ai];
+        final angleOffset =
+            (ai + 0.5) * (sectorWidth / (articles.length + 1)) - sectorWidth / 2;
+        final articleAngle = jAngle + angleOffset;
+        final startPos = jNode.position +
+            Offset(cos(articleAngle) * articleRadius, sin(articleAngle) * articleRadius);
+
+        _addArticleNode(a, startPos, articlesWithJournalistEdge);
+      }
+    }
+
+    // Orphan articles: place near center in a small spiral
+    for (int i = 0; i < orphanArticles.length; i++) {
+      final a = orphanArticles[i];
+      final angle = i * 1.2;
+      const radius = 50.0;
+      final startPos = canvasCenter +
+          Offset(cos(angle) * radius, sin(angle) * radius);
+      _addArticleNode(a, startPos, articlesWithJournalistEdge);
+    }
+
+    // --- Entities: at centroid of connected articles, with small offset ---
     for (int i = 0; i < AppData.entities.length; i++) {
       final e = AppData.entities[i];
       final connectedArticles = e.articleIds.map((id) => 'a_$id').toList();
-
-      // Skip entities with no visible connections (orphans)
       if (connectedArticles.isEmpty) continue;
 
-      // Deterministic start position at centroid of connected articles
+      // Compute centroid of connected articles
       Offset startPos = canvasCenter;
       double sx = 0, sy = 0;
       int count = 0;
@@ -256,6 +227,11 @@ class GraphState extends ChangeNotifier {
       if (count > 0) {
         startPos = Offset(sx / count, sy / count);
       }
+
+      // Add a small deterministic offset so overlapping entities separate
+      final offsetAngle = (i % 7) * 0.9;
+      const offsetDist = 28.0;
+      startPos += Offset(cos(offsetAngle) * offsetDist, sin(offsetAngle) * offsetDist);
 
       final node = GraphNodeModel(
         id: 'e_${e.id}',
@@ -282,6 +258,63 @@ class GraphState extends ChangeNotifier {
     }
   }
 
+  void _addArticleNode(Article a, Offset startPos, Set<String> articlesWithJournalistEdge) {
+    // Build edges for ALL authors returned by the backend.
+    final authorNodeIds = <String>{};
+    for (final author in a.authors) {
+      String? nodeId;
+      final byId = _nodeMap['j_${author.id}'];
+      if (byId != null && byId.isJournalist) {
+        nodeId = byId.id;
+      } else {
+        final byName = AppData.journalistMap.values.firstWhere(
+          (j) => j.name.toLowerCase() == author.name.toLowerCase(),
+          orElse: () => Journalist(id: '', name: '', articleCount: 0, avgSentiment: 0, topics: []),
+        );
+        if (byName.id.isNotEmpty) {
+          nodeId = 'j_${byName.id}';
+        }
+      }
+      if (nodeId != null) {
+        authorNodeIds.add(nodeId);
+      }
+    }
+
+    final primaryAuthorNodeId = authorNodeIds.isNotEmpty ? authorNodeIds.first : null;
+
+    final node = GraphNodeModel(
+      id: 'a_${a.id}',
+      domainId: a.id,
+      label: '',
+      type: NodeType.article,
+      position: startPos,
+      velocity: Offset.zero,
+      mass: 2.5,
+      radius: 16,
+      parentId: primaryAuthorNodeId,
+      sentiment: a.sentiment,
+      topics: [a.topic],
+    );
+    _addNode(node);
+
+    // Create one edge per unique journalist->article relationship.
+    for (final journalistNodeId in authorNodeIds) {
+      final edgeKey = '$journalistNodeId::a_${a.id}';
+      if (!articlesWithJournalistEdge.contains(edgeKey)) {
+        articlesWithJournalistEdge.add(edgeKey);
+        final author = a.authors.firstWhere(
+          (auth) => 'j_${auth.id}' == journalistNodeId,
+          orElse: () => ArticleAuthor(id: '', name: '', sentiment: a.sentiment),
+        );
+        _addEdge(GraphEdgeModel(
+          sourceId: journalistNodeId,
+          targetId: 'a_${a.id}',
+          sentiment: author.sentiment,
+        ));
+      }
+    }
+  }
+
   void _addNode(GraphNodeModel node) {
     if (_nodeMap.containsKey(node.id)) return; // skip duplicates
     nodes.add(node);
@@ -295,22 +328,6 @@ class GraphState extends ChangeNotifier {
     if (_edgeKeys.contains(key)) return; // skip duplicate edges
     _edgeKeys.add(key);
     edges.add(edge);
-  }
-
-  Offset? _computeCentroid(List<String> articleIds) {
-    if (articleIds.isEmpty) return null;
-    double sx = 0, sy = 0;
-    int count = 0;
-    for (final id in articleIds) {
-      final n = _nodeMap[id];
-      if (n != null) {
-        sx += n.position.dx;
-        sy += n.position.dy;
-        count++;
-      }
-    }
-    if (count == 0) return null;
-    return Offset(sx / count, sy / count);
   }
 
   void _precomputeAdjacency() {
@@ -334,7 +351,6 @@ class GraphState extends ChangeNotifier {
   // -------------------------------------------------------------------------
 
   /// Advances the simulation by one step.
-  /// Call this from a [Ticker] running at ~60fps.
   /// Bumps [frame] so the canvas repaints without rebuilding the UI.
   void tick() {
     _applyRepulsion();
@@ -361,8 +377,6 @@ class GraphState extends ChangeNotifier {
 
   /// Returns true when a node is allowed to participate in the physics
   /// simulation based on the type visibility toggles.
-  /// ONLY the explicit type toggles remove a node from physics.
-  /// Topic, time, and search filters only affect visual opacity.
   bool _isVisibleByTypeFilter(GraphNodeModel node) {
     if (node.isJournalist && !showJournalists) return false;
     if (node.isArticle && !showArticles) return false;
@@ -371,10 +385,9 @@ class GraphState extends ChangeNotifier {
   }
 
   // -------------------------------------------------------------------------
-  // Spatial Grid for O(n) repulsion (replaces O(n²) double loop)
+  // Spatial Grid for O(n) repulsion
   // -------------------------------------------------------------------------
   void _applyRepulsion() {
-    // Cell size = max interaction distance for repulsion
     const cellSize = maxRepelDist;
     final grid = <String, List<GraphNodeModel>>{};
 
@@ -402,7 +415,6 @@ class GraphState extends ChangeNotifier {
           for (final b in cell) {
             if (b == a) continue;
             if (!_isVisibleByTypeFilter(b)) continue;
-            // Ensure each unordered pair is processed exactly once
             if (b.id.compareTo(a.id) <= 0) continue;
 
             final diff = a.position - b.position;
@@ -485,8 +497,7 @@ class GraphState extends ChangeNotifier {
       node.velocity *= damping;
 
       if (node.velocity.distance > maxVelocity) {
-        node.velocity =
-            node.velocity / node.velocity.distance * maxVelocity;
+        node.velocity = node.velocity / node.velocity.distance * maxVelocity;
       }
 
       node.position += node.velocity;
@@ -509,6 +520,22 @@ class GraphState extends ChangeNotifier {
         node.velocity = Offset(node.velocity.dx, -node.velocity.dy.abs());
       }
     }
+  }
+
+  Offset? _computeCentroid(List<String> articleIds) {
+    if (articleIds.isEmpty) return null;
+    double sx = 0, sy = 0;
+    int count = 0;
+    for (final id in articleIds) {
+      final n = _nodeMap[id];
+      if (n != null) {
+        sx += n.position.dx;
+        sy += n.position.dy;
+        count++;
+      }
+    }
+    if (count == 0) return null;
+    return Offset(sx / count, sy / count);
   }
 
   // -------------------------------------------------------------------------
