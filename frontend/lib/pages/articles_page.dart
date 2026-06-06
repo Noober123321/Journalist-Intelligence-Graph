@@ -74,62 +74,26 @@ class _ArticlesPageState extends State<ArticlesPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Header row
-            Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Articles',
-                        style: TextStyle(
-                          fontSize: 22,
-                          fontWeight: FontWeight.w600,
-                          color: AppTheme.textPrimary,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      const Text(
-                        'Browse articles from the graph database',
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: AppTheme.textSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                SizedBox(
-                  width: 280,
-                  child: TextField(
-                    onChanged: (v) => setState(() => _searchQuery = v),
-                    decoration: InputDecoration(
-                      hintText: 'Search articles by title, author, source...',
-                      prefixIcon: const Icon(Icons.search, size: 18, color: AppTheme.textSecondary),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                      filled: true,
-                      fillColor: Colors.white,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                        borderSide: const BorderSide(color: AppTheme.borderColor),
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                        borderSide: const BorderSide(color: AppTheme.borderColor),
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                        borderSide: const BorderSide(color: AppTheme.primaryPurple),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
+            // Header
+            const Text(
+              'Articles',
+              style: TextStyle(
+                fontSize: 22,
+                fontWeight: FontWeight.w600,
+                color: AppTheme.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 4),
+            const Text(
+              'Browse articles from the graph database',
+              style: TextStyle(
+                fontSize: 13,
+                color: AppTheme.textSecondary,
+              ),
             ),
             const SizedBox(height: 16),
 
-            // Filter & Sort row
+            // Filter & Sort + search row
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: Row(
@@ -197,6 +161,11 @@ class _ArticlesPageState extends State<ArticlesPage> {
                     label: 'Negative',
                     isSelected: _filter == 'negative',
                     onTap: () => setState(() => _filter = 'negative'),
+                  ),
+                  const SizedBox(width: 16),
+                  CompactSearchBar(
+                    hintText: 'Search articles...',
+                    onChanged: (v) => setState(() => _searchQuery = v),
                   ),
                 ],
               ),

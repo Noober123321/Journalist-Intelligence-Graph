@@ -234,18 +234,8 @@ class DetailsPanel extends StatelessWidget {
           'Written by ${a.authorName} covering ${a.topic}.',
         ),
         const SizedBox(height: 20),
-        // Clickable author
-        _buildClickableStatRow(
-          label: 'Author',
-          value: a.authorName,
-          icon: Icons.person_outline,
-          onTap: () {
-            final j = AppData.getJournalistById(a.authorId);
-            if (j != null) {
-              DetailDialogs.showJournalistDetail(context, j);
-            }
-          },
-        ),
+        // Clickable authors (supports multiple)
+        _buildAuthorsRow(a, context),
         const SizedBox(height: 12),
         // Clickable topic
         _buildClickableStatRow(
@@ -335,17 +325,24 @@ class DetailsPanel extends StatelessWidget {
       children: [
         Icon(icon, size: 16, color: AppTheme.textSecondary),
         const SizedBox(width: 8),
-        Text(
-          label,
-          style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+        Flexible(
+          child: Text(
+            label,
+            style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+          ),
         ),
-        const Spacer(),
-        Text(
-          value,
-          style: TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w700,
-            color: valueColor ?? AppTheme.textPrimary,
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            value,
+            textAlign: TextAlign.right,
+            overflow: TextOverflow.ellipsis,
+            maxLines: 1,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              color: valueColor ?? AppTheme.textPrimary,
+            ),
           ),
         ),
       ],
@@ -363,11 +360,13 @@ class DetailsPanel extends StatelessWidget {
       children: [
         Icon(icon, size: 16, color: AppTheme.textSecondary),
         const SizedBox(width: 8),
-        Text(
-          label,
-          style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+        Flexible(
+          child: Text(
+            label,
+            style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+          ),
         ),
-        const Spacer(),
+        const SizedBox(width: 8),
         if (onTap != null)
           MouseRegion(
             cursor: SystemMouseCursors.click,
@@ -382,6 +381,8 @@ class DetailsPanel extends StatelessWidget {
                 ),
                 child: Text(
                   value,
+                  overflow: TextOverflow.ellipsis,
+                  maxLines: 1,
                   style: const TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w700,
@@ -392,14 +393,75 @@ class DetailsPanel extends StatelessWidget {
             ),
           )
         else
-          Text(
-            value,
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w700,
-              color: AppTheme.textPrimary,
+          Flexible(
+            child: Text(
+              value,
+              textAlign: TextAlign.right,
+              overflow: TextOverflow.ellipsis,
+              maxLines: 1,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                color: AppTheme.textPrimary,
+              ),
             ),
           ),
+      ],
+    );
+  }
+
+  /// Shows all authors of an article as a row of clickable chips.
+  Widget _buildAuthorsRow(Article a, BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(Icons.person_outline, size: 16, color: AppTheme.textSecondary),
+        const SizedBox(width: 8),
+        Flexible(
+          child: Text(
+            a.authors.length > 1 ? 'Authors' : 'Author',
+            style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Wrap(
+            alignment: WrapAlignment.end,
+            spacing: 6,
+            runSpacing: 6,
+            children: a.authors.map((auth) {
+              return MouseRegion(
+                cursor: SystemMouseCursors.click,
+                child: GestureDetector(
+                  onTap: () {
+                    final j = AppData.getJournalistById(auth.id);
+                    if (j != null) {
+                      DetailDialogs.showJournalistDetail(context, j);
+                    }
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: AppTheme.primaryPurpleLight,
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(color: AppTheme.primaryPurple.withValues(alpha: 0.2)),
+                    ),
+                    child: Text(
+                      auth.name,
+                      overflow: TextOverflow.ellipsis,
+                      maxLines: 1,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: AppTheme.primaryPurple,
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+        ),
       ],
     );
   }

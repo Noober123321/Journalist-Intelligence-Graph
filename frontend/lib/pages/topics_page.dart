@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../models/models.dart';
 import '../theme.dart';
 import '../widgets/detail_dialogs.dart';
+import '../widgets/shared_widgets.dart';
 
 class TopicsPage extends StatefulWidget {
   final Function(String) onTopicTap;
@@ -52,62 +53,26 @@ class _TopicsPageState extends State<TopicsPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Header row
-            Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Topics',
-                        style: TextStyle(
-                          fontSize: 22,
-                          fontWeight: FontWeight.w600,
-                          color: AppTheme.textPrimary,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      const Text(
-                        'Browse articles by topic tag',
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: AppTheme.textSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                SizedBox(
-                  width: 280,
-                  child: TextField(
-                    onChanged: (v) => setState(() => _searchQuery = v),
-                    decoration: InputDecoration(
-                      hintText: 'Search topics...',
-                      prefixIcon: const Icon(Icons.search, size: 18, color: AppTheme.textSecondary),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                      filled: true,
-                      fillColor: Colors.white,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                        borderSide: const BorderSide(color: AppTheme.borderColor),
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                        borderSide: const BorderSide(color: AppTheme.borderColor),
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                        borderSide: const BorderSide(color: AppTheme.primaryPurple),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
+            // Header
+            const Text(
+              'Topics',
+              style: TextStyle(
+                fontSize: 22,
+                fontWeight: FontWeight.w600,
+                color: AppTheme.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 4),
+            const Text(
+              'Browse articles by topic tag',
+              style: TextStyle(
+                fontSize: 13,
+                color: AppTheme.textSecondary,
+              ),
             ),
             const SizedBox(height: 16),
 
-            // Sort chips
+            // Sort chips + search row
             Row(
               children: [
                 _buildSortChip('Name A-Z', 'name_asc'),
@@ -117,6 +82,11 @@ class _TopicsPageState extends State<TopicsPage> {
                 _buildSortChip('Articles Low-High', 'articles_asc'),
                 const SizedBox(width: 8),
                 _buildSortChip('Articles High-Low', 'articles_desc'),
+                const Spacer(),
+                CompactSearchBar(
+                  hintText: 'Search topics...',
+                  onChanged: (v) => setState(() => _searchQuery = v),
+                ),
               ],
             ),
             const SizedBox(height: 24),

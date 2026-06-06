@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../models/models.dart';
 import '../theme.dart';
 import '../widgets/detail_dialogs.dart';
+import '../widgets/shared_widgets.dart';
 
 class EntitiesPage extends StatefulWidget {
   final Function(String) onEntityTap;
@@ -93,7 +94,7 @@ class _EntitiesPageState extends State<EntitiesPage> {
             ),
             const SizedBox(height: 16),
 
-            // Filter chips
+            // Filter chips + search row
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: Row(
@@ -105,7 +106,7 @@ class _EntitiesPageState extends State<EntitiesPage> {
                   _buildFilterChip('Organization', 'organization'),
                   const SizedBox(width: 8),
                   _buildFilterChip('Person', 'person'),
-                  const SizedBox(width: 24),
+                  const SizedBox(width: 16),
                   _buildSortChip('Name A-Z', 'name_asc'),
                   const SizedBox(width: 8),
                   _buildSortChip('Name Z-A', 'name_desc'),
@@ -113,6 +114,11 @@ class _EntitiesPageState extends State<EntitiesPage> {
                   _buildSortChip('Mentions High-Low', 'mentions_desc'),
                   const SizedBox(width: 8),
                   _buildSortChip('Mentions Low-High', 'mentions_asc'),
+                  const SizedBox(width: 16),
+                  CompactSearchBar(
+                    hintText: 'Search entities...',
+                    onChanged: (v) => setState(() => _searchQuery = v),
+                  ),
                 ],
               ),
             ),

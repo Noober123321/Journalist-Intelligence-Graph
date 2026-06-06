@@ -167,6 +167,53 @@ class SortChipWidget extends StatelessWidget {
   }
 }
 
+class CompactSearchBar extends StatelessWidget {
+  final String hintText;
+  final ValueChanged<String> onChanged;
+  final double width;
+
+  const CompactSearchBar({
+    super.key,
+    required this.hintText,
+    required this.onChanged,
+    this.width = 220,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: width,
+      height: 36,
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      decoration: BoxDecoration(
+        color: AppTheme.backgroundCanvas,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: AppTheme.borderColor),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.search, size: 16, color: AppTheme.textSecondary),
+          const SizedBox(width: 8),
+          Expanded(
+            child: TextField(
+              textAlignVertical: TextAlignVertical.center,
+              onChanged: onChanged,
+              decoration: InputDecoration(
+                hintText: hintText,
+                hintStyle: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                border: InputBorder.none,
+                isDense: true,
+                contentPadding: EdgeInsets.zero,
+              ),
+              style: const TextStyle(fontSize: 12, color: AppTheme.textPrimary),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class AvatarBadge extends StatelessWidget {
   final String initial;
   final Color? color;

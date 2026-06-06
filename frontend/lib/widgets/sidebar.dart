@@ -108,6 +108,8 @@ class Sidebar extends StatelessWidget {
           ),
 
           const Spacer(),
+          const Divider(height: 1, color: AppTheme.dividerColor),
+          const SizedBox(height: 16),
 
           // Platform Feedback at bottom
           _buildNavItem(

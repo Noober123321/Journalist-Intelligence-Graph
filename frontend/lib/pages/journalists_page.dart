@@ -76,62 +76,26 @@ class _JournalistsPageState extends State<JournalistsPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Header row
-            Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Journalist Profiles',
-                        style: TextStyle(
-                          fontSize: 22,
-                          fontWeight: FontWeight.w600,
-                          color: AppTheme.textPrimary,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      const Text(
-                        'Explore journalist profiles from the Neo4j graph database',
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: AppTheme.textSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                SizedBox(
-                  width: 280,
-                  child: TextField(
-                    onChanged: (v) => setState(() => _searchQuery = v),
-                    decoration: InputDecoration(
-                      hintText: 'Search journalists by name or topic...',
-                      prefixIcon: const Icon(Icons.search, size: 18, color: AppTheme.textSecondary),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                      filled: true,
-                      fillColor: Colors.white,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                        borderSide: const BorderSide(color: AppTheme.borderColor),
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                        borderSide: const BorderSide(color: AppTheme.borderColor),
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                        borderSide: const BorderSide(color: AppTheme.primaryPurple),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
+            // Header
+            const Text(
+              'Journalist Profiles',
+              style: TextStyle(
+                fontSize: 22,
+                fontWeight: FontWeight.w600,
+                color: AppTheme.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 4),
+            const Text(
+              'Explore journalist profiles from the Neo4j graph database',
+              style: TextStyle(
+                fontSize: 13,
+                color: AppTheme.textSecondary,
+              ),
             ),
             const SizedBox(height: 16),
 
-            // Sort chips
+            // Sort chips + search in one line
             Row(
               children: [
                 SortChipWidget(
@@ -153,6 +117,11 @@ class _JournalistsPageState extends State<JournalistsPage> {
                   label: 'Sentiment High-Low',
                   isSelected: _sortBy == 'sentiment_desc',
                   onTap: () => setState(() => _sortBy = 'sentiment_desc'),
+                ),
+                const Spacer(),
+                CompactSearchBar(
+                  hintText: 'Search journalists...',
+                  onChanged: (v) => setState(() => _searchQuery = v),
                 ),
               ],
             ),
