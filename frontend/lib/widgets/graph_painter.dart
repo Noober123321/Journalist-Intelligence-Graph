@@ -213,12 +213,14 @@ class GraphPainter extends CustomPainter {
       ..strokeWidth = borderWidth;
     canvas.drawCircle(center, radius, borderPaint);
 
-    // Icon
+    // Icon (or fallback label if icon is too generic)
+    final icon = node.displayIcon;
+    final iconSize = radius * 0.85;
     _drawIcon(
       canvas,
       center,
-      node.displayIcon,
-      radius * 0.75,
+      icon,
+      iconSize,
       AppTheme.entityTypeColor,
       opacity,
     );

@@ -101,6 +101,9 @@ class _GraphPageState extends State<GraphPage> {
 
     final state = _graphState;
 
+    final screenWidth = MediaQuery.of(context).size.width;
+    final isDesktop = screenWidth >= 800;
+
     return Container(
       color: AppTheme.backgroundCanvas,
       child: ListenableBuilder(
@@ -143,7 +146,7 @@ class _GraphPageState extends State<GraphPage> {
                     // Graph canvas with overlays
                     Expanded(
                       child: Container(
-                        margin: const EdgeInsets.all(16),
+                        margin: EdgeInsets.all(isDesktop ? 16 : 8),
                         decoration: BoxDecoration(
                           color: Colors.white,
                           borderRadius: BorderRadius.circular(AppTheme.cardRadius),
@@ -169,13 +172,14 @@ class _GraphPageState extends State<GraphPage> {
                   ],
                 ),
               ),
-              // Right-hand details panel
-              DetailsPanel(
-                selectedNode: selectedNode,
-                onJournalistTap: widget.onJournalistTap,
-                onTopicTap: widget.onTopicTap,
-                onEntityTap: widget.onEntityTap,
-              ),
+              // Right-hand details panel (hidden on mobile)
+              if (isDesktop)
+                DetailsPanel(
+                  selectedNode: selectedNode,
+                  onJournalistTap: widget.onJournalistTap,
+                  onTopicTap: widget.onTopicTap,
+                  onEntityTap: widget.onEntityTap,
+                ),
             ],
           );
         },

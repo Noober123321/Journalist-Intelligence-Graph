@@ -70,10 +70,17 @@ class _GraphViewState extends State<GraphView>
 
   @override
   Widget build(BuildContext context) {
+    final size = MediaQuery.of(context).size;
+    // Set canvas size to screen size minus sidebar / padding
+    final canvasW = size.width >= 800 ? size.width - 260 : size.width;
+    final canvasH = size.height >= 600 ? size.height - 80 : size.height;
+    GraphState.setCanvasSize(canvasW, canvasH);
+
     return InteractiveViewer(
-      boundaryMargin: const EdgeInsets.all(200),
-      minScale: 0.3,
-      maxScale: 4.0,
+      boundaryMargin: const EdgeInsets.all(double.infinity),
+      constrained: false,
+      minScale: 0.1,
+      maxScale: 5.0,
       child: SizedBox(
         width: GraphState.canvasWidth,
         height: GraphState.canvasHeight,

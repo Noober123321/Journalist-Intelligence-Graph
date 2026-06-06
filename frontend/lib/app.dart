@@ -114,16 +114,45 @@ class _AppShellState extends State<AppShell> {
 
   @override
   Widget build(BuildContext context) {
+    final screenWidth = MediaQuery.of(context).size.width;
+    final isDesktop = screenWidth >= 800;
+
     return Scaffold(
+      drawer: !isDesktop && !_isLoading
+          ? Drawer(
+              child: Sidebar(
+                selectedItem: _indexToNavItem(_currentPage),
+                onItemSelected: (item) {
+                  _setPage(_navItemToIndex(item));
+                  Navigator.pop(context);
+                },
+                onTitleTap: () {
+                  _setPage(1);
+                  Navigator.pop(context);
+                },
+              ),
+            )
+          : null,
+      appBar: !isDesktop && !_isLoading
+          ? AppBar(
+              title: const Text(
+                'Journalist Intelligence Graph',
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+              ),
+              backgroundColor: AppTheme.backgroundCanvas,
+              elevation: 0,
+              centerTitle: true,
+            )
+          : null,
       body: Row(
         children: [
-          if (!_isLoading)
+          if (!_isLoading && isDesktop)
             Sidebar(
               selectedItem: _indexToNavItem(_currentPage),
               onItemSelected: (item) => _setPage(_navItemToIndex(item)),
               onTitleTap: () => _setPage(1),
             ),
-          if (!_isLoading)
+          if (!_isLoading && isDesktop)
             const VerticalDivider(width: 1, color: AppTheme.borderColor),
           Expanded(
             child: _isLoading

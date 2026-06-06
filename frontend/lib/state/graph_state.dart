@@ -13,10 +13,16 @@ class GraphState extends ChangeNotifier {
   // -------------------------------------------------------------------------
   // Canvas & physics constants
   // -------------------------------------------------------------------------
-  static const double canvasWidth = 1600;
-  static const double canvasHeight = 1000;
-  static final Offset canvasCenter =
+  static double canvasWidth = 1600;
+  static double canvasHeight = 1000;
+  static Offset get canvasCenter =>
       Offset(canvasWidth / 2, canvasHeight / 2);
+
+  /// Call this when the screen size changes (e.g. on resize or orientation change).
+  static void setCanvasSize(double width, double height) {
+    canvasWidth = width;
+    canvasHeight = height;
+  }
 
   // Gentle repulsion: just enough to prevent overlap
   static const double kRepel = 150.0;
@@ -236,12 +242,12 @@ class GraphState extends ChangeNotifier {
       final node = GraphNodeModel(
         id: 'e_${e.id}',
         domainId: e.id,
-        label: e.name,
+        label: e.name[0].toUpperCase(),
         type: NodeType.entity,
         position: startPos,
         velocity: Offset.zero,
         mass: 1.5,
-        radius: 12,
+        radius: 14,
         connectedArticleIds: connectedArticles,
         entityType: e.type,
         topics: e.topics,

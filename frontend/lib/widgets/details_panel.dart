@@ -26,7 +26,7 @@ class DetailsPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: 280,
+      width: 360,
       decoration: BoxDecoration(
         color: Colors.white,
         border: Border(
@@ -68,12 +68,12 @@ class DetailsPanel extends StatelessWidget {
     final node = selectedNode!;
     return Builder(
       builder: (context) => SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             _buildHeader(node),
-            const SizedBox(height: 20),
+            const SizedBox(height: 12),
             _buildContent(node, context),
           ],
         ),
@@ -190,13 +190,13 @@ class DetailsPanel extends StatelessWidget {
           'Journalist profile covering topics such as ${j.topics.join(", ")}. '
           'Published ${j.articleCount} articles with an average sentiment of ${j.avgSentiment.toStringAsFixed(2)}.',
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: 12),
         _buildStatRow('Articles', '${j.articleCount}', Icons.article_outlined),
-        const SizedBox(height: 12),
+        const SizedBox(height: 8),
         _buildStatRow('Avg Sentiment', j.avgSentiment.toStringAsFixed(2), Icons.sentiment_satisfied_outlined, valueColor: sentimentColor),
-        const SizedBox(height: 12),
+        const SizedBox(height: 8),
         _buildStatRow('Topics', j.topics.length.toString(), Icons.topic_outlined),
-        const SizedBox(height: 12),
+        const SizedBox(height: 8),
         // Clickable topic chips
         if (j.topics.isNotEmpty) ...[
           Wrap(
@@ -207,10 +207,10 @@ class DetailsPanel extends StatelessWidget {
               onTap: () => DetailDialogs.showTopicDetail(context, t),
             )).toList(),
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 12),
         ],
         _buildSectionTitle('Recent Articles'),
-        const SizedBox(height: 8),
+        const SizedBox(height: 6),
         ...articles.take(3).map((a) => _buildMiniArticleRow(a, context)),
       ],
     );
@@ -233,10 +233,10 @@ class DetailsPanel extends StatelessWidget {
           '"${a.title}" published in ${a.publisher} on ${_fmt(a.date)}. '
           'Written by ${a.authorName} covering ${a.topic}.',
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: 12),
         // Clickable authors (supports multiple)
         _buildAuthorsRow(a, context),
-        const SizedBox(height: 12),
+        const SizedBox(height: 8),
         // Clickable topic
         _buildClickableStatRow(
           label: 'Topic',
@@ -244,16 +244,16 @@ class DetailsPanel extends StatelessWidget {
           icon: Icons.topic_outlined,
           onTap: () => DetailDialogs.showTopicDetail(context, a.topic),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 8),
         _buildStatRow('Sentiment', a.sentiment.toStringAsFixed(2), Icons.sentiment_satisfied_outlined, valueColor: sentimentColor),
-        const SizedBox(height: 12),
+        const SizedBox(height: 8),
         _buildStatRow('Date', _fmt(a.date), Icons.calendar_today_outlined),
-        const SizedBox(height: 12),
+        const SizedBox(height: 8),
         _buildStatRow('Publisher', a.publisher, Icons.newspaper_outlined),
         if (a.mentionedEntities.isNotEmpty) ...[
-          const SizedBox(height: 20),
+          const SizedBox(height: 12),
           _buildSectionTitle('Mentioned Entities'),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
           Wrap(
             spacing: 6,
             runSpacing: 6,
@@ -286,15 +286,15 @@ class DetailsPanel extends StatelessWidget {
         _buildSummaryCard(
           '${e.name} is a ${e.type.toLowerCase()} mentioned across ${e.mentions} articles.',
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: 12),
         _buildStatRow('Type', e.type, Icons.label_outline),
-        const SizedBox(height: 12),
-        _buildStatRow('Mentions', '${e.mentions}', Icons.format_quote_outlined),
-        const SizedBox(height: 12),
-        _buildStatRow('Connected Articles', '${articles.length}', Icons.link_outlined),
-        const SizedBox(height: 20),
-        _buildSectionTitle('Appears In'),
         const SizedBox(height: 8),
+        _buildStatRow('Mentions', '${e.mentions}', Icons.format_quote_outlined),
+        const SizedBox(height: 8),
+        _buildStatRow('Connected Articles', '${articles.length}', Icons.link_outlined),
+        const SizedBox(height: 12),
+        _buildSectionTitle('Appears In'),
+        const SizedBox(height: 6),
         ...articles.take(3).map((a) => _buildMiniArticleRow(a, context)),
       ],
     );
@@ -322,27 +322,25 @@ class DetailsPanel extends StatelessWidget {
 
   Widget _buildStatRow(String label, String value, IconData icon, {Color? valueColor}) {
     return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         Icon(icon, size: 16, color: AppTheme.textSecondary),
         const SizedBox(width: 8),
-        Flexible(
+        Expanded(
           child: Text(
             label,
             style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
           ),
         ),
         const SizedBox(width: 8),
-        Expanded(
-          child: Text(
-            value,
-            textAlign: TextAlign.right,
-            overflow: TextOverflow.ellipsis,
-            maxLines: 1,
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w700,
-              color: valueColor ?? AppTheme.textPrimary,
-            ),
+        Text(
+          value,
+          overflow: TextOverflow.ellipsis,
+          maxLines: 1,
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w700,
+            color: valueColor ?? AppTheme.textPrimary,
           ),
         ),
       ],
@@ -357,10 +355,11 @@ class DetailsPanel extends StatelessWidget {
     VoidCallback? onTap,
   }) {
     return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         Icon(icon, size: 16, color: AppTheme.textSecondary),
         const SizedBox(width: 8),
-        Flexible(
+        Expanded(
           child: Text(
             label,
             style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
@@ -393,17 +392,14 @@ class DetailsPanel extends StatelessWidget {
             ),
           )
         else
-          Flexible(
-            child: Text(
-              value,
-              textAlign: TextAlign.right,
-              overflow: TextOverflow.ellipsis,
-              maxLines: 1,
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
-                color: AppTheme.textPrimary,
-              ),
+          Text(
+            value,
+            overflow: TextOverflow.ellipsis,
+            maxLines: 1,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              color: AppTheme.textPrimary,
             ),
           ),
       ],
@@ -413,54 +409,52 @@ class DetailsPanel extends StatelessWidget {
   /// Shows all authors of an article as a row of clickable chips.
   Widget _buildAuthorsRow(Article a, BuildContext context) {
     return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         Icon(Icons.person_outline, size: 16, color: AppTheme.textSecondary),
         const SizedBox(width: 8),
-        Flexible(
+        Expanded(
           child: Text(
             a.authors.length > 1 ? 'Authors' : 'Author',
             style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
           ),
         ),
         const SizedBox(width: 8),
-        Expanded(
-          child: Wrap(
-            alignment: WrapAlignment.end,
-            spacing: 6,
-            runSpacing: 6,
-            children: a.authors.map((auth) {
-              return MouseRegion(
-                cursor: SystemMouseCursors.click,
-                child: GestureDetector(
-                  onTap: () {
-                    final j = AppData.getJournalistById(auth.id);
-                    if (j != null) {
-                      DetailDialogs.showJournalistDetail(context, j);
-                    }
-                  },
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: AppTheme.primaryPurpleLight,
-                      borderRadius: BorderRadius.circular(6),
-                      border: Border.all(color: AppTheme.primaryPurple.withValues(alpha: 0.2)),
-                    ),
-                    child: Text(
-                      auth.name,
-                      overflow: TextOverflow.ellipsis,
-                      maxLines: 1,
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: AppTheme.primaryPurple,
-                      ),
+        Wrap(
+          alignment: WrapAlignment.end,
+          spacing: 6,
+          runSpacing: 6,
+          children: a.authors.map((auth) {
+            return MouseRegion(
+              cursor: SystemMouseCursors.click,
+              child: GestureDetector(
+                onTap: () {
+                  final j = AppData.getJournalistById(auth.id);
+                  if (j != null) {
+                    DetailDialogs.showJournalistDetail(context, j);
+                  }
+                },
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: AppTheme.primaryPurpleLight,
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: AppTheme.primaryPurple.withValues(alpha: 0.2)),
+                  ),
+                  child: Text(
+                    auth.name,
+                    overflow: TextOverflow.ellipsis,
+                    maxLines: 1,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: AppTheme.primaryPurple,
                     ),
                   ),
                 ),
-              );
-            }).toList(),
-          ),
+              ),
+            );
+          }).toList(),
         ),
       ],
     );
@@ -562,6 +556,10 @@ class DetailsPanel extends StatelessWidget {
     if (node.isArticle) {
       final a = AppData.getArticleById(node.domainId);
       return a?.title ?? node.label;
+    }
+    if (node.isEntity) {
+      final e = AppData.getEntityById(node.domainId);
+      return e?.name ?? node.label;
     }
     return node.label;
   }
