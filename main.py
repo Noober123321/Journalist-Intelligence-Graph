@@ -1,4 +1,5 @@
 from fastapi import FastAPI, HTTPException, UploadFile, File, BackgroundTasks, Response
+from fastapi.responses import StreamingResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from typing import List, Dict, Any
@@ -162,7 +163,7 @@ def _tx_fetch_journalist_detail(tx, journalist_id: str):
     OPTIONAL MATCH (a)-[:HAS_TOPIC]->(t:Topic)
     WITH j, a, r, sources, COLLECT(DISTINCT t.name) as topics
     OPTIONAL MATCH (a)-[:MENTIONS]->(e:Entity)
-    WITH j, a, r, sources, topics, COLLECT(DISTINCT {name: e.name, type: e.type}) as entities
+    WITH j, a, r, sources, topics, [x IN COLLECT(DISTINCT {name: e.name, type: e.type}) WHERE x.name IS NOT NULL] as entities
     // Collect articles per journalist, deduplicating by article id and filtering out NULLs
     RETURN j.id as journalist_id, j.name as journalist_name,
            [article IN COLLECT(DISTINCT CASE WHEN a IS NOT NULL THEN {
@@ -191,7 +192,7 @@ def _tx_fetch_articles(tx, limit: int):
     OPTIONAL MATCH (a)-[:HAS_TOPIC]->(t:Topic)
     WITH a, sources, COLLECT(DISTINCT t.name) as topics
     OPTIONAL MATCH (a)-[:MENTIONS]->(e:Entity)
-    WITH a, sources, topics, COLLECT(DISTINCT {name: e.name, type: e.type}) as entities
+    WITH a, sources, topics, [x IN COLLECT(DISTINCT {name: e.name, type: e.type}) WHERE x.name IS NOT NULL] as entities
     OPTIONAL MATCH (j:Journalist)-[r:WROTE]->(a)
     WITH a, sources, topics, entities,
          COLLECT(DISTINCT CASE WHEN j IS NOT NULL THEN {id: j.id, name: j.name, sentiment: r.sentiment} END) as raw_authors
@@ -215,7 +216,7 @@ def _tx_fetch_article_detail(tx, article_id: str):
     OPTIONAL MATCH (a)-[:HAS_TOPIC]->(t:Topic)
     WITH a, sources, authors, COLLECT(DISTINCT t.name) as topics
     OPTIONAL MATCH (a)-[:MENTIONS]->(e:Entity)
-    WITH a, sources, authors, topics, COLLECT(DISTINCT {name: e.name, type: e.type}) as entities
+    WITH a, sources, authors, topics, [x IN COLLECT(DISTINCT {name: e.name, type: e.type}) WHERE x.name IS NOT NULL] as entities
     RETURN a.id as id, a.title as title, a.url as url, a.date as date,
            [src IN sources WHERE src IS NOT NULL][0] as source,
            [auth IN authors WHERE auth IS NOT NULL] as authors,
@@ -275,7 +276,7 @@ def _tx_fetch_topic_articles(tx, topic_name: str):
     OPTIONAL MATCH (a)-[:PUBLISHED_IN]->(s:Source)
     WITH a, COLLECT(DISTINCT s.name) as sources
     OPTIONAL MATCH (a)-[:MENTIONS]->(e:Entity)
-    WITH a, sources, COLLECT(DISTINCT {name: e.name, type: e.type}) as entities
+    WITH a, sources, [x IN COLLECT(DISTINCT {name: e.name, type: e.type}) WHERE x.name IS NOT NULL] as entities
     OPTIONAL MATCH (j:Journalist)-[r:WROTE]->(a)
     WITH a, sources, entities,
          COLLECT(DISTINCT CASE WHEN j IS NOT NULL THEN {id: j.id, name: j.name, sentiment: r.sentiment} END) as raw_authors
@@ -597,6 +598,55 @@ async def download_template():
         content=headers,
         media_type="text/csv",
         headers={"Content-Disposition": "attachment; filename=template.csv"},
+    )
+
+
+@app.get("/api/export-csv")
+async def export_csv():
+    """Export all current Neo4j data as a CSV file."""
+    try:
+        import tempfile
+        with tempfile.NamedTemporaryFile(mode='w', delete=False, suffix='.csv', encoding='utf-8') as tmp:
+            tmp_path = tmp.name
+        pipeline = JournalistGraphPipeline(NEO4J_URI, NEO4J_USER, NEO4J_PASSWORD)
+        pipeline.export_data(tmp_path)
+        with open(tmp_path, 'r', encoding='utf-8') as f:
+            content = f.read()
+        os.unlink(tmp_path)
+        return Response(
+            content=content,
+            media_type="text/csv",
+            headers={"Content-Disposition": "attachment; filename=exported_data.csv"},
+        )
+    except Exception as e:
+        logger.exception("CSV export failed")
+        raise HTTPException(status_code=500, detail=f"Export failed: {str(e)}")
+
+
+# Global SSE progress queue
+_sse_queue = asyncio.Queue()
+
+async def sse_event_generator():
+    """Yield SSE events from the progress queue."""
+    while True:
+        try:
+            msg = await asyncio.wait_for(_sse_queue.get(), timeout=30.0)
+            if msg == "DONE":
+                yield f"data: {msg}\n\n"
+                break
+            yield f"data: {msg}\n\n"
+        except asyncio.TimeoutError:
+            yield f"data: {{'status':'timeout'}}\n\n"
+            break
+
+
+@app.get("/api/upload-progress")
+async def upload_progress():
+    """Stream Server-Sent Events for CSV import progress."""
+    return StreamingResponse(
+        sse_event_generator(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "Connection": "keep-alive"},
     )
 
 

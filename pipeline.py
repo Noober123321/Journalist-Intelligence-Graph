@@ -27,7 +27,10 @@ class JournalistGraphPipeline:
     def clear_database(self) -> None:
         """Delete all existing nodes and relationships before importing fresh data."""
         logger.info("Clearing existing database...")
+        # Use a larger batch size if needed; for small datasets DETACH DELETE is fine
         self.session.run("MATCH (n) DETACH DELETE n")
+        # Force a commit by running a small read to ensure the transaction is visible
+        self.session.run("MATCH (n) RETURN count(n) as cnt")
         logger.info("Database cleared")
 
     REQUIRED_COLUMNS = [
@@ -78,9 +81,10 @@ class JournalistGraphPipeline:
 
     def normalize_row(self, row: Dict[str, Any]) -> Dict[str, Any]:
         normalized = {}
-        normalized['journalist_id'] = row['journalist_id'].strip()
+        # Normalize IDs to uppercase to prevent case-sensitive duplicates
+        normalized['journalist_id'] = row['journalist_id'].strip().upper()
         normalized['journalist_name'] = row['journalist_name'].strip()
-        normalized['article_id'] = row['article_id'].strip()
+        normalized['article_id'] = row['article_id'].strip().upper()
         normalized['article_title'] = row['article_title'].strip()
         normalized['article_url'] = row['article_url'].strip()
         normalized['article_date'] = row['article_date'].strip()
@@ -212,6 +216,52 @@ class JournalistGraphPipeline:
         self.close()
         self.clear_backend_cache()
         logger.info("Data import completed successfully")
+
+    def export_data(self, file_path: str) -> None:
+        """Export all data from Neo4j to a CSV file."""
+        self.create_session()
+        query = """
+        MATCH (j:Journalist)-[r:WROTE]->(a:Article)
+        OPTIONAL MATCH (a)-[:PUBLISHED_IN]->(s:Source)
+        OPTIONAL MATCH (a)-[:HAS_TOPIC]->(t:Topic)
+        OPTIONAL MATCH (a)-[:MENTIONS]->(e:Entity)
+        WITH j, a, r, s, t,
+             [x IN COLLECT(DISTINCT {name: e.name, type: e.type}) WHERE x.name IS NOT NULL] as entities
+        RETURN j.id as journalist_id, j.name as journalist_name,
+               a.id as article_id, a.title as article_title,
+               a.url as article_url, a.date as article_date,
+               s.name as source_name, t.name as topic,
+               r.sentiment as sentiment_score,
+               entities
+        ORDER BY article_date DESC
+        """
+        records = self.session.run(query)
+        
+        with open(file_path, 'w', newline='', encoding='utf-8') as f:
+            writer = csv.writer(f)
+            writer.writerow([
+                'journalist_id', 'journalist_name', 'article_id', 'article_title',
+                'article_url', 'article_date', 'source_name', 'topic',
+                'sentiment_score', 'entities_json'
+            ])
+            for record in records:
+                entities = record['entities']
+                # Export entities as JSON if list, or empty string
+                entities_str = json.dumps(entities) if entities else '[]'
+                writer.writerow([
+                    record['journalist_id'],
+                    record['journalist_name'],
+                    record['article_id'],
+                    record['article_title'],
+                    record['article_url'],
+                    record['article_date'],
+                    record['source_name'] or '',
+                    record['topic'] or '',
+                    record['sentiment_score'] or 0.0,
+                    entities_str,
+                ])
+        logger.info("Exported data to %s", file_path)
+        self.close()
 
 
 if __name__ == "__main__":

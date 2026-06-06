@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:journalist_intelligence_graph/theme.dart';
 import 'package:journalist_intelligence_graph/widgets/sidebar.dart';
@@ -24,21 +26,35 @@ class _AppShellState extends State<AppShell> {
   String? _selectedEntityName;
   bool _isLoading = true;
   bool _loadError = false;
+  Timer? _refreshTimer;
 
   @override
   void initState() {
     super.initState();
     _loadData();
+    // Auto-refresh every 30 seconds to keep data in sync with backend
+    _refreshTimer = Timer.periodic(const Duration(seconds: 30), (timer) {
+      if (mounted && _currentPage != 0) {
+        // Don't auto-refresh while on the LoadData page
+        _loadData(silent: true);
+      }
+    });
   }
 
-  Future<void> _loadData() async {
+  @override
+  void dispose() {
+    _refreshTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _loadData({bool silent = false}) async {
     final success = await DataService.loadAllData();
     if (mounted) {
       setState(() {
         _isLoading = false;
         _loadError = !success;
       });
-      if (!success) {
+      if (!success && !silent) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text(

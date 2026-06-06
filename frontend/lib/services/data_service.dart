@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
+import 'package:url_launcher/url_launcher.dart';
 import '../models/models.dart';
 
 /// Fetches real graph data from the FastAPI backend and populates [AppData].
@@ -232,6 +233,17 @@ class DataService {
       return response.body;
     } else {
       throw Exception('Failed to download template');
+    }
+  }
+
+  /// Export all current Neo4j data as a CSV file.
+  /// Opens the download URL in the browser.
+  static Future<void> exportCsv() async {
+    final uri = Uri.parse('$baseUrl/api/export-csv');
+    if (await canLaunchUrl(uri)) {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } else {
+      throw Exception('Could not open export URL');
     }
   }
 }

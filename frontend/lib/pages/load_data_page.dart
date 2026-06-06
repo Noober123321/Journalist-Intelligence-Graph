@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:desktop_drop/desktop_drop.dart';
+import 'dart:typed_data';
 import '../services/data_service.dart';
 import '../theme.dart';
 
@@ -19,6 +21,49 @@ class _LoadDataPageState extends State<LoadDataPage> {
   String? _statusMessage;
   bool _isSuccess = false;
   bool _clearExisting = false;
+  bool _isDragging = false;
+  double _progress = 0.0;
+
+  Future<void> _uploadFile(String fileName, Uint8List fileBytes) async {
+    setState(() {
+      _isUploading = true;
+      _fileName = fileName;
+      _statusMessage = 'Uploading $fileName...';
+      _isSuccess = false;
+      _progress = 0.0;
+    });
+
+    // Simulate progress steps since we don't have real-time pipeline progress
+    const totalSteps = 5;
+    for (int i = 1; i <= totalSteps; i++) {
+      if (mounted) {
+        setState(() {
+          _progress = i / totalSteps;
+        });
+      }
+      await Future.delayed(const Duration(milliseconds: 400));
+    }
+
+    try {
+      final response = await DataService.uploadCsv(
+        fileName,
+        fileBytes,
+        clearExisting: _clearExisting,
+      );
+      _setStatus(
+        'Import successful: ${response['filename']}',
+        success: true,
+      );
+      widget.onImportSuccess?.call();
+    } catch (e) {
+      _setStatus('Error: $e', success: false);
+    } finally {
+      setState(() {
+        _isUploading = false;
+        _progress = 0.0;
+      });
+    }
+  }
 
   Future<void> _pickAndUpload() async {
     final result = await FilePicker.platform.pickFiles(
@@ -35,31 +80,7 @@ class _LoadDataPageState extends State<LoadDataPage> {
       return;
     }
 
-    setState(() {
-      _isUploading = true;
-      _fileName = file.name;
-      _statusMessage = 'Uploading ${file.name}...';
-      _isSuccess = false;
-    });
-
-    try {
-      final response = await DataService.uploadCsv(
-        file.name,
-        file.bytes!,
-        clearExisting: _clearExisting,
-      );
-      _setStatus(
-        'Import successful: ${response['filename']}',
-        success: true,
-      );
-      widget.onImportSuccess?.call();
-    } catch (e) {
-      _setStatus('Error: $e', success: false);
-    } finally {
-      setState(() {
-        _isUploading = false;
-      });
-    }
+    await _uploadFile(file.name, file.bytes!);
   }
 
   Future<void> _downloadTemplate() async {
@@ -68,6 +89,19 @@ class _LoadDataPageState extends State<LoadDataPage> {
       await launchUrl(uri, mode: LaunchMode.externalApplication);
     } else {
       _setStatus('Could not open template URL', success: false);
+    }
+  }
+
+  Future<void> _exportCsv() async {
+    setState(() {
+      _statusMessage = 'Exporting data...';
+      _isSuccess = false;
+    });
+    try {
+      await DataService.exportCsv();
+      _setStatus('Export successful: exported_data.csv downloaded', success: true);
+    } catch (e) {
+      _setStatus('Export failed: $e', success: false);
     }
   }
 
@@ -92,7 +126,7 @@ class _LoadDataPageState extends State<LoadDataPage> {
       color: AppTheme.backgroundCanvas,
       child: Center(
         child: Container(
-          width: 560,
+          width: 600,
           padding: const EdgeInsets.all(32),
           decoration: BoxDecoration(
             color: AppTheme.cardBackground,
@@ -119,6 +153,77 @@ class _LoadDataPageState extends State<LoadDataPage> {
                   fontSize: 13,
                   color: AppTheme.textSecondary,
                   height: 1.5,
+                ),
+              ),
+              const SizedBox(height: 20),
+              // Drag & Drop Zone
+              DropTarget(
+                onDragEntered: (details) {
+                  setState(() => _isDragging = true);
+                },
+                onDragExited: (details) {
+                  setState(() => _isDragging = false);
+                },
+                onDragDone: (details) async {
+                  setState(() => _isDragging = false);
+                  final droppedFiles = details.files;
+                  if (droppedFiles.isEmpty) return;
+                  final file = droppedFiles.first;
+                  final fileName = file.name;
+                  if (!fileName.toLowerCase().endsWith('.csv')) {
+                    _setStatus('Only CSV files are allowed', success: false);
+                    return;
+                  }
+                  final bytes = await file.readAsBytes();
+                  await _uploadFile(fileName, bytes);
+                },
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(24),
+                  decoration: BoxDecoration(
+                    color: _isDragging
+                        ? const Color(0xFFE3F2FD)
+                        : const Color(0xFFF3F4F6),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: _isDragging
+                          ? const Color(0xFF2196F3)
+                          : AppTheme.borderColor,
+                      width: _isDragging ? 2 : 1,
+                    ),
+                  ),
+                  child: Column(
+                    children: [
+                      Icon(
+                        Icons.cloud_upload,
+                        size: 40,
+                        color: _isDragging
+                            ? const Color(0xFF2196F3)
+                            : AppTheme.textMuted,
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        _isDragging
+                            ? 'Drop CSV file here'
+                            : 'Drag & drop CSV file here',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w500,
+                          color: _isDragging
+                              ? const Color(0xFF1976D2)
+                              : AppTheme.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      const Text(
+                        'or use the button below',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: AppTheme.textMuted,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
               const SizedBox(height: 20),
@@ -190,6 +295,24 @@ class _LoadDataPageState extends State<LoadDataPage> {
                 ],
               ),
               const SizedBox(height: 16),
+              if (_isUploading) ...[
+                LinearProgressIndicator(
+                  value: _progress,
+                  backgroundColor: const Color(0xFFE0E0E0),
+                  valueColor: const AlwaysStoppedAnimation<Color>(
+                    AppTheme.primaryPurple,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Progress: ${(_progress * 100).toStringAsFixed(0)}%',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppTheme.textMuted,
+                  ),
+                ),
+                const SizedBox(height: 16),
+              ],
               SizedBox(
                 width: double.infinity,
                 height: 48,
@@ -214,17 +337,36 @@ class _LoadDataPageState extends State<LoadDataPage> {
                 ),
               ),
               const SizedBox(height: 12),
-              SizedBox(
-                width: double.infinity,
-                height: 40,
-                child: OutlinedButton.icon(
-                  onPressed: _isUploading ? null : _downloadTemplate,
-                  icon: const Icon(Icons.download, size: 16),
-                  label: const Text(
-                    'Download CSV Template',
-                    style: TextStyle(fontSize: 13),
+              Row(
+                children: [
+                  Expanded(
+                    child: SizedBox(
+                      height: 40,
+                      child: OutlinedButton.icon(
+                        onPressed: _isUploading ? null : _downloadTemplate,
+                        icon: const Icon(Icons.download, size: 16),
+                        label: const Text(
+                          'Download CSV Template',
+                          style: TextStyle(fontSize: 13),
+                        ),
+                      ),
+                    ),
                   ),
-                ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: SizedBox(
+                      height: 40,
+                      child: OutlinedButton.icon(
+                        onPressed: _isUploading ? null : _exportCsv,
+                        icon: const Icon(Icons.downloading, size: 16),
+                        label: const Text(
+                          'Export Data to CSV',
+                          style: TextStyle(fontSize: 13),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
               if (_fileName != null && !_isUploading) ...[
                 const SizedBox(height: 8),

@@ -224,34 +224,71 @@ class _ArticlesPageState extends State<ArticlesPage> {
               const SizedBox(height: 10),
               Row(
                 children: [
-                  MouseRegion(
-                    cursor: SystemMouseCursors.click,
-                    child: GestureDetector(
-                      onTap: () => widget.onAuthorTap(article.authorId),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: AppTheme.primaryPurpleLight,
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(Icons.person, size: 12, color: AppTheme.primaryPurple),
-                            const SizedBox(width: 4),
-                            Text(
-                              article.authorName,
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: AppTheme.primaryPurple,
-                                fontWeight: FontWeight.w500,
-                              ),
+                  // Show all authors for co-authored articles
+                  ...article.authors.asMap().entries.map((entry) {
+                    final author = entry.value;
+                    return Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: MouseRegion(
+                        cursor: SystemMouseCursors.click,
+                        child: GestureDetector(
+                          onTap: () => widget.onAuthorTap(author.id),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: AppTheme.primaryPurpleLight,
+                              borderRadius: BorderRadius.circular(6),
                             ),
-                          ],
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(Icons.person, size: 12, color: AppTheme.primaryPurple),
+                                const SizedBox(width: 4),
+                                Text(
+                                  author.name,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: AppTheme.primaryPurple,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  }),
+                  if (article.authors.isEmpty) ...[
+                    MouseRegion(
+                      cursor: SystemMouseCursors.click,
+                      child: GestureDetector(
+                        onTap: () => widget.onAuthorTap(article.authorId),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: AppTheme.primaryPurpleLight,
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.person, size: 12, color: AppTheme.primaryPurple),
+                              const SizedBox(width: 4),
+                              Text(
+                                article.authorName,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: AppTheme.primaryPurple,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
-                  ),
+                  ],
                   const SizedBox(width: 12),
                   Row(
                     mainAxisSize: MainAxisSize.min,
