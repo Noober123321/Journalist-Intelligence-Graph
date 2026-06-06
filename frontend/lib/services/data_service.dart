@@ -11,6 +11,9 @@ class DataService {
   /// Returns `true` on success, `false` if the backend is unreachable.
   static Future<bool> loadAllData() async {
     try {
+      // Clear previous data so maps are rebuilt cleanly
+      AppData.clear();
+
       await Future.wait([
         _loadJournalists(),
         _loadArticles(),
@@ -18,14 +21,25 @@ class DataService {
         _loadTopics(),
       ]);
 
-      // Post-process: connect each entity to the articles that mention it
-      for (final entity in AppData.entities) {
-        entity.articleIds = AppData.articles
-            .where((a) => a.mentionedEntities.any((e) => e.name == entity.name))
-            .map((a) => a.id)
-            .toList();
+      // Single-pass post-processing: build entity connections and topics
+      // in O(A) instead of O(E * A).
+      final entityTopicMap = <String, Set<String>>{};
+      final entityArticleMap = <String, List<String>>{};
+
+      for (final a in AppData.articles) {
+        for (final e in a.mentionedEntities) {
+          entityArticleMap.putIfAbsent(e.name, () => []).add(a.id);
+          entityTopicMap.putIfAbsent(e.name, () => {}).add(a.topic);
+        }
       }
 
+      for (final entity in AppData.entities) {
+        entity.articleIds = entityArticleMap[entity.name] ?? [];
+        entity.topics = entityTopicMap[entity.name]?.toList() ?? [];
+      }
+
+      // Build O(1) lookup maps and pre-computed collections
+      AppData.rebuildMaps();
       AppData.isLoaded = true;
       return true;
     } catch (e) {
@@ -56,7 +70,12 @@ class DataService {
     final response = await http.get(Uri.parse('$baseUrl/api/articles'));
     if (response.statusCode == 200) {
       final List<dynamic> data = jsonDecode(response.body);
-      AppData.articles = data.map((a) {
+      // Deduplicate by article ID and merge all unique authors.
+      final articleMap = <String, Article>{};
+      for (final a in data) {
+        final id = a['id'] as String? ?? '';
+        if (id.isEmpty) continue;
+
         final entities = (a['entities'] as List<dynamic>? ?? []).map((e) {
           return MentionedEntity(
             name: e['name'] as String,
@@ -78,22 +97,51 @@ class DataService {
         final topics = (a['topics'] as List<dynamic>? ?? []);
         final topic = topics.isNotEmpty ? topics.first as String : 'Unknown';
 
-        final firstAuthor = authors.isNotEmpty ? authors.first : null;
-
-        return Article(
-          id: a['id'] as String,
-          title: a['title'] as String,
-          authorId: firstAuthor?.id ?? a['journalist_id'] as String? ?? 'Unknown',
-          authorName: firstAuthor?.name ?? a['journalist_name'] as String? ?? 'Unknown',
-          publisher: a['source'] as String? ?? 'Unknown',
-          date: date,
-          sentiment: firstAuthor?.sentiment ?? (a['sentiment'] as num?)?.toDouble() ?? 0.0,
-          topic: topic,
-          mentionedEntities: entities,
-          url: a['url'] as String?,
-          authors: authors,
-        );
-      }).toList();
+        if (articleMap.containsKey(id)) {
+          // Merge authors: keep unique ones by ID
+          final existing = articleMap[id]!;
+          final mergedAuthors = <String, ArticleAuthor>{};
+          for (final auth in existing.authors) {
+            mergedAuthors[auth.id] = auth;
+          }
+          for (final auth in authors) {
+            if (!mergedAuthors.containsKey(auth.id)) {
+              mergedAuthors[auth.id] = auth;
+            }
+          }
+          final uniqueAuthors = mergedAuthors.values.toList();
+          final firstAuthor = uniqueAuthors.isNotEmpty ? uniqueAuthors.first : null;
+          articleMap[id] = Article(
+            id: id,
+            title: existing.title,
+            authorId: firstAuthor?.id ?? existing.authorId,
+            authorName: firstAuthor?.name ?? existing.authorName,
+            publisher: existing.publisher,
+            date: existing.date,
+            sentiment: firstAuthor?.sentiment ?? existing.sentiment,
+            topic: existing.topic,
+            mentionedEntities: existing.mentionedEntities,
+            url: existing.url,
+            authors: uniqueAuthors,
+          );
+        } else {
+          final firstAuthor = authors.isNotEmpty ? authors.first : null;
+          articleMap[id] = Article(
+            id: id,
+            title: a['title'] as String? ?? 'Unknown',
+            authorId: firstAuthor?.id ?? a['journalist_id'] as String? ?? 'Unknown',
+            authorName: firstAuthor?.name ?? a['journalist_name'] as String? ?? 'Unknown',
+            publisher: a['source'] as String? ?? 'Unknown',
+            date: date,
+            sentiment: firstAuthor?.sentiment ?? (a['sentiment'] as num?)?.toDouble() ?? 0.0,
+            topic: topic,
+            mentionedEntities: entities,
+            url: a['url'] as String?,
+            authors: authors,
+          );
+        }
+      }
+      AppData.articles = articleMap.values.toList();
     } else {
       throw Exception('Failed to load articles: ${response.statusCode}');
     }

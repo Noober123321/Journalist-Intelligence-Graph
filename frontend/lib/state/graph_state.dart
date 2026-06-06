@@ -19,6 +19,8 @@ class GraphState extends ChangeNotifier {
   // Repulsion (Coulomb-like): F = kRepel * m1 * m2 / d^2
   static const double kRepel = 600.0;
   static const double minRepelDist = 15.0;
+  // Maximum distance at which repulsion is calculated (spatial grid optimization)
+  static const double maxRepelDist = 150.0;
 
   // Spring: F = kSpring * (d - restLength)
   static const double kSpringJournalistArticle = 0.20;
@@ -72,9 +74,9 @@ class GraphState extends ChangeNotifier {
     _buildGraphFromAppData();
     _precomputeAdjacency();
     _initAnchorPositions();
-    // Short warm-up so the graph is partially settled on first frame,
-    // but still visibly animates into its final layout.
-    _warmUpSimulation(ticks: 100);
+    // Adaptive warm-up: fewer ticks for huge graphs, more for small ones
+    final tickCount = min(100, max(30, nodes.length ~/ 50));
+    _warmUpSimulation(ticks: tickCount);
     _recalculateOpacities();
   }
 
@@ -99,7 +101,8 @@ class GraphState extends ChangeNotifier {
     _buildGraphFromAppData();
     _precomputeAdjacency();
     _initAnchorPositions();
-    _warmUpSimulation(ticks: 100);
+    final tickCount = min(100, max(30, nodes.length ~/ 50));
+    _warmUpSimulation(ticks: tickCount);
     _recalculateOpacities();
     notifyListeners();
   }
@@ -149,7 +152,7 @@ class GraphState extends ChangeNotifier {
     }
 
     // --- Articles -----------------------------------------------------------
-    final _articlesWithJournalistEdge = <String>{};
+    final articlesWithJournalistEdge = <String>{};
     for (final a in AppData.articles) {
       final startPos = canvasCenter +
           Offset(rng.nextDouble() * 4 - 2, rng.nextDouble() * 4 - 2);
@@ -162,12 +165,12 @@ class GraphState extends ChangeNotifier {
         if (byId != null && byId.isJournalist) {
           nodeId = byId.id;
         } else {
-          final byName = _firstWhereOrNull(
-            AppData.journalists,
+            final byName = AppData.journalistMap.values.firstWhere(
             (j) => j.name.toLowerCase() == author.name.toLowerCase(),
+            orElse: () => Journalist(id: '', name: '', articleCount: 0, avgSentiment: 0, topics: []),
           );
-          if (byName != null) {
-            nodeId = 'j_${byName.id}';
+          if (byName.id.isNotEmpty) {
+            nodeId = 'j_$byName.id';
           }
         }
         if (nodeId != null) {
@@ -198,9 +201,9 @@ class GraphState extends ChangeNotifier {
 
       // Create one edge per unique journalist→article relationship.
       for (final journalistNodeId in authorNodeIds) {
-        final edgeKey = '${journalistNodeId}::a_${a.id}';
-        if (!_articlesWithJournalistEdge.contains(edgeKey)) {
-          _articlesWithJournalistEdge.add(edgeKey);
+        final edgeKey = '$journalistNodeId::a_${a.id}';
+        if (!articlesWithJournalistEdge.contains(edgeKey)) {
+          articlesWithJournalistEdge.add(edgeKey);
           // Use the sentiment belonging to this specific author.
           final author = a.authors.firstWhere(
             (auth) => 'j_${auth.id}' == journalistNodeId,
@@ -216,13 +219,10 @@ class GraphState extends ChangeNotifier {
     }
 
     // --- Entities -----------------------------------------------------------
+    // Use pre-computed entity.articleIds and entity.topics from DataService
+    // instead of O(E * A) nested scanning.
     for (final e in AppData.entities) {
-      final connectedArticles = <String>[];
-      for (final a in AppData.articles) {
-        if (a.mentionedEntities.any((me) => me.name == e.name)) {
-          connectedArticles.add('a_${a.id}');
-        }
-      }
+      final connectedArticles = e.articleIds.map((id) => 'a_$id').toList();
 
       // Skip entities with no visible connections (orphans)
       if (connectedArticles.isEmpty) continue;
@@ -244,7 +244,7 @@ class GraphState extends ChangeNotifier {
         radius: 12,
         connectedArticleIds: connectedArticles,
         entityType: e.type,
-        topics: _collectTopicsForEntity(e.name),
+        topics: e.topics,
       );
       _addNode(node);
 
@@ -271,16 +271,6 @@ class GraphState extends ChangeNotifier {
     if (_edgeKeys.contains(key)) return; // skip duplicate edges
     _edgeKeys.add(key);
     edges.add(edge);
-  }
-
-  List<String> _collectTopicsForEntity(String entityName) {
-    final topics = <String>{};
-    for (final a in AppData.articles) {
-      if (a.mentionedEntities.any((e) => e.name == entityName)) {
-        topics.add(a.topic);
-      }
-    }
-    return topics.toList();
   }
 
   Offset? _computeCentroid(List<String> articleIds) {
@@ -354,26 +344,54 @@ class GraphState extends ChangeNotifier {
     return true;
   }
 
+  // -------------------------------------------------------------------------
+  // Spatial Grid for O(n) repulsion (replaces O(n²) double loop)
+  // -------------------------------------------------------------------------
   void _applyRepulsion() {
-    final n = nodes.length;
-    for (int i = 0; i < n; i++) {
-      final a = nodes[i];
+    // Cell size = max interaction distance for repulsion
+    const cellSize = maxRepelDist;
+    final grid = <String, List<GraphNodeModel>>{};
+
+    // 1. Populate grid
+    for (final node in nodes) {
+      if (!_isVisibleByTypeFilter(node)) continue;
+      final cx = (node.position.dx / cellSize).floor();
+      final cy = (node.position.dy / cellSize).floor();
+      final key = '${cx}_$cy';
+      grid.putIfAbsent(key, () => []).add(node);
+    }
+
+    // 2. Compute repulsion only against nodes in same/neighboring cells
+    for (final a in nodes) {
       if (!_isVisibleByTypeFilter(a)) continue;
-      for (int j = i + 1; j < n; j++) {
-        final b = nodes[j];
-        if (!_isVisibleByTypeFilter(b)) continue;
+      final cx = (a.position.dx / cellSize).floor();
+      final cy = (a.position.dy / cellSize).floor();
 
-        final diff = a.position - b.position;
-        double dist = diff.distance;
-        if (dist < 1.0) dist = 1.0;
+      for (int dx = -1; dx <= 1; dx++) {
+        for (int dy = -1; dy <= 1; dy++) {
+          final key = '${cx + dx}_${cy + dy}';
+          final cell = grid[key];
+          if (cell == null) continue;
 
-        final effectiveDist = dist < minRepelDist ? minRepelDist : dist;
+          for (final b in cell) {
+            if (b == a) continue;
+            if (!_isVisibleByTypeFilter(b)) continue;
+            // Ensure each unordered pair is processed exactly once
+            if (b.id.compareTo(a.id) <= 0) continue;
 
-        final force = kRepel * a.mass * b.mass / (effectiveDist * effectiveDist);
-        final dir = diff / dist;
+            final diff = a.position - b.position;
+            double dist = diff.distance;
+            if (dist < 1.0) dist = 1.0;
+            if (dist > maxRepelDist) continue;
 
-        a.velocity += dir * force;
-        b.velocity -= dir * force;
+            final effectiveDist = dist < minRepelDist ? minRepelDist : dist;
+            final force = kRepel * a.mass * b.mass / (effectiveDist * effectiveDist);
+            final dir = diff / dist;
+
+            a.velocity += dir * force;
+            b.velocity -= dir * force;
+          }
+        }
       }
     }
   }
@@ -391,8 +409,7 @@ class GraphState extends ChangeNotifier {
       double dist = diff.distance;
       if (dist < 1.0) dist = 1.0;
 
-      final bool isJournalistArticle =
-          source.isJournalist && target.isArticle;
+      final bool isJournalistArticle = source.isJournalist && target.isArticle;
       final double kSpring = isJournalistArticle
           ? kSpringJournalistArticle
           : kSpringArticleEntity;
@@ -588,27 +605,32 @@ class GraphState extends ChangeNotifier {
         (nodeOpacities[target.id]!).clamp(0.0, 1.0);
   }
 
+  // -------------------------------------------------------------------------
+  // Search / filter matching (optimized with O(1) AppData maps)
+  // -------------------------------------------------------------------------
   bool _nodeMatchesSearch(GraphNodeModel node) {
     final q = searchQuery.toLowerCase();
     if (node.label.toLowerCase().contains(q)) return true;
 
     if (node.isJournalist) {
-      final j = AppData.getJournalistById(node.domainId);
-      if (j != null && j.name.toLowerCase().contains(q)) return true;
-      if (j != null && j.topics.any((t) => t.toLowerCase().contains(q))) return true;
+      final j = AppData.journalistMap[node.domainId];
+      if (j != null) {
+        if (j.name.toLowerCase().contains(q)) return true;
+        if (j.topics.any((t) => t.toLowerCase().contains(q))) return true;
+      }
     } else if (node.isArticle) {
-      final a = AppData.getArticleById(node.domainId);
+      final a = AppData.articleMap[node.domainId];
       if (a != null) {
         if (a.title.toLowerCase().contains(q)) return true;
         if (a.authors.any((auth) => auth.name.toLowerCase().contains(q))) return true;
         if (a.topic.toLowerCase().contains(q)) return true;
       }
     } else if (node.isEntity) {
-      try {
-        final e = AppData.entities.firstWhere((e) => e.id == node.domainId);
+      final e = AppData.entityMap[node.domainId];
+      if (e != null) {
         if (e.name.toLowerCase().contains(q)) return true;
         if (e.type.toLowerCase().contains(q)) return true;
-      } catch (_) {}
+      }
     }
     return false;
   }
@@ -616,25 +638,31 @@ class GraphState extends ChangeNotifier {
   bool _nodeMatchesTopic(GraphNodeModel node) {
     if (node.topics.contains(selectedTopic)) return true;
     if (node.isJournalist) {
-      return AppData.getArticlesByAuthor(node.domainId).any((a) => a.topic == selectedTopic);
+      final articles = AppData.articlesByAuthor[node.domainId];
+      if (articles != null) return articles.any((a) => a.topic == selectedTopic);
     }
     if (node.isEntity) {
-      return AppData.getArticlesByEntity(node.label).any((a) => a.topic == selectedTopic);
+      final articles = AppData.articlesByEntity[node.label];
+      if (articles != null) return articles.any((a) => a.topic == selectedTopic);
     }
     return false;
   }
 
   bool _nodeMatchesTimeRange(GraphNodeModel node) {
     if (node.isArticle) {
-      final a = AppData.getArticleById(node.domainId);
+      final a = AppData.articleMap[node.domainId];
       if (a == null) return true;
       return _dateInRange(a.date);
     }
     if (node.isJournalist) {
-      return AppData.getArticlesByAuthor(node.domainId).any((a) => _dateInRange(a.date));
+      final articles = AppData.articlesByAuthor[node.domainId];
+      if (articles == null) return true;
+      return articles.any((a) => _dateInRange(a.date));
     }
     if (node.isEntity) {
-      return AppData.getArticlesByEntity(node.label).any((a) => _dateInRange(a.date));
+      final articles = AppData.articlesByEntity[node.label];
+      if (articles == null) return true;
+      return articles.any((a) => _dateInRange(a.date));
     }
     return true;
   }
@@ -665,11 +693,4 @@ class GraphState extends ChangeNotifier {
       edgeOpacities[_edgeKey(edge)] ?? 1.0;
 
   GraphNodeModel? getNode(String id) => _nodeMap[id];
-
-  T? _firstWhereOrNull<T>(Iterable<T> items, bool Function(T) test) {
-    for (final item in items) {
-      if (test(item)) return item;
-    }
-    return null;
-  }
 }

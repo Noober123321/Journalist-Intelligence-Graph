@@ -78,6 +78,7 @@ class Entity {
   final String type; // Location, Organization, Person
   final int mentions;
   List<String> articleIds;
+  List<String> topics;
 
   Entity({
     required this.id,
@@ -85,6 +86,7 @@ class Entity {
     required this.type,
     required this.mentions,
     this.articleIds = const [],
+    this.topics = const [],
   });
 
   IconData get icon {
@@ -225,24 +227,70 @@ class AppData {
   static List<Entity> entities = [];
   static List<Topic> topics = [];
 
+  // O(1) lookup maps for maximum performance
+  static Map<String, Article> articleMap = {};
+  static Map<String, Entity> entityMap = {};
+  static Map<String, Journalist> journalistMap = {};
+  static Map<String, Topic> topicMap = {};
+
+  // Pre-computed reverse-lookup collections (eliminate O(n) scans)
+  static Map<String, List<Article>> articlesByAuthor = {};
+  static Map<String, List<Article>> articlesByEntity = {};
+  static Map<String, List<Article>> articlesByTopic = {};
+
+  static void clear() {
+    journalists = [];
+    articles = [];
+    entities = [];
+    topics = [];
+    articleMap = {};
+    entityMap = {};
+    journalistMap = {};
+    topicMap = {};
+    articlesByAuthor = {};
+    articlesByEntity = {};
+    articlesByTopic = {};
+    isLoaded = false;
+  }
+
+  static void rebuildMaps() {
+    articleMap = {for (var a in articles) a.id: a};
+    entityMap = {for (var e in entities) e.id: e};
+    journalistMap = {for (var j in journalists) j.id: j};
+    topicMap = {for (var t in topics) t.id: t};
+
+    articlesByAuthor = {};
+    articlesByEntity = {};
+    articlesByTopic = {};
+
+    for (final a in articles) {
+      // group by author
+      for (final auth in a.authors) {
+        articlesByAuthor.putIfAbsent(auth.id, () => []).add(a);
+      }
+      // group by entity
+      for (final e in a.mentionedEntities) {
+        articlesByEntity.putIfAbsent(e.name, () => []).add(a);
+      }
+      // group by topic
+      articlesByTopic.putIfAbsent(a.topic, () => []).add(a);
+    }
+  }
+
   static List<Article> getArticlesByAuthor(String authorId) {
-    return articles.where((a) => a.authors.any((auth) => auth.id == authorId)).toList();
+    return articlesByAuthor[authorId] ?? [];
   }
 
   static List<Article> getArticlesByEntity(String entityName) {
-    return articles.where((a) => a.mentionedEntities.any((e) => e.name == entityName)).toList();
+    return articlesByEntity[entityName] ?? [];
   }
 
   static List<Article> getArticlesByTopic(String topicName) {
-    return articles.where((a) => a.topic == topicName).toList();
+    return articlesByTopic[topicName] ?? [];
   }
 
   static Journalist? getJournalistById(String id) {
-    try {
-      return journalists.firstWhere((j) => j.id == id);
-    } catch (_) {
-      return null;
-    }
+    return journalistMap[id];
   }
 
   static Entity? getEntityByName(String name) {
@@ -254,18 +302,10 @@ class AppData {
   }
 
   static Article? getArticleById(String id) {
-    try {
-      return articles.firstWhere((a) => a.id == id);
-    } catch (_) {
-      return null;
-    }
+    return articleMap[id];
   }
 
   static Entity? getEntityById(String id) {
-    try {
-      return entities.firstWhere((e) => e.id == id);
-    } catch (_) {
-      return null;
-    }
+    return entityMap[id];
   }
 }
