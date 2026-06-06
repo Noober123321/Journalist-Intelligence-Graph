@@ -1,6 +1,7 @@
 import csv
 import json
 import logging
+import urllib.request
 from neo4j import GraphDatabase
 from typing import List, Dict, Any
 
@@ -22,6 +23,12 @@ class JournalistGraphPipeline:
 
     def create_session(self):
         self.session = self.driver.session()
+
+    def clear_database(self) -> None:
+        """Delete all existing nodes and relationships before importing fresh data."""
+        logger.info("Clearing existing database...")
+        self.session.run("MATCH (n) DETACH DELETE n")
+        logger.info("Database cleared")
 
     def load_csv(self, file_path: str) -> List[Dict[str, Any]]:
         try:
@@ -134,9 +141,25 @@ class JournalistGraphPipeline:
             """
             self.session.run(mention_query, article_id=article_id, entity_id=entity_id)
 
-    def import_data(self, file_path: str) -> None:
+    def clear_backend_cache(self, backend_url: str = "http://localhost:8000") -> None:
+        """Clear the FastAPI backend cache so the app sees fresh data immediately."""
+        try:
+            req = urllib.request.Request(
+                f"{backend_url}/api/clear-cache",
+                method="POST",
+                headers={"Content-Type": "application/json"}
+            )
+            with urllib.request.urlopen(req, timeout=5) as response:
+                logger.info("Backend cache cleared: %s", response.read().decode())
+        except Exception as e:
+            logger.warning("Could not clear backend cache (backend may not be running): %s", e)
+
+    def import_data(self, file_path: str, clear_existing: bool = True) -> None:
         data = self.load_csv(file_path)
         self.create_session()
+
+        if clear_existing:
+            self.clear_database()
 
         logger.info("Creating nodes...")
         for row in data:
@@ -156,6 +179,7 @@ class JournalistGraphPipeline:
             self.create_relationships(normalized_row)
 
         self.close()
+        self.clear_backend_cache()
         logger.info("Data import completed successfully")
 
 

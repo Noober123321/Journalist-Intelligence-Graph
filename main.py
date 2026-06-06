@@ -32,7 +32,7 @@ driver = GraphDatabase.driver(NEO4J_URI, auth=(NEO4J_USER, NEO4J_PASSWORD))
 # In-memory TTL cache for heavy read operations
 # ---------------------------------------------------------------------------
 _cache = {}
-CACHE_TTL_SECONDS = 120
+CACHE_TTL_SECONDS = 30
 
 
 def _cache_get(key: str):
@@ -131,7 +131,8 @@ def _tx_fetch_journalists(tx):
     query = """
     MATCH (j:Journalist)
     OPTIONAL MATCH (j)-[r:WROTE]->(a:Article)
-    WITH j, COLLECT(DISTINCT a) as articles, COLLECT(r.sentiment) as sentiments
+    WITH j, [x IN COLLECT(DISTINCT a) WHERE x IS NOT NULL] as articles,
+              [x IN COLLECT(r.sentiment) WHERE x IS NOT NULL] as sentiments
     OPTIONAL MATCH (a:Article)-[:HAS_TOPIC]->(t:Topic)
     WHERE a IN articles
     WITH j, articles, sentiments, COLLECT(DISTINCT CASE WHEN t IS NOT NULL THEN t.name END) as topic_names
@@ -139,8 +140,8 @@ def _tx_fetch_journalists(tx):
     RETURN j.id as id, j.name as name,
            SIZE(articles) as total_articles,
            CASE WHEN SIZE(sentiments) > 0 THEN
-             REDUCE(sum=0, x IN sentiments | sum + x) / SIZE(sentiments)
-           ELSE 0 END as avg_sentiment,
+             REDUCE(sum=0.0, x IN sentiments | sum + x) / SIZE(sentiments)
+           ELSE 0.0 END as avg_sentiment,
            topics
     ORDER BY total_articles DESC
     """
@@ -159,9 +160,9 @@ def _tx_fetch_journalist_detail(tx, journalist_id: str):
     WITH j, a, r, sources, COLLECT(DISTINCT t.name) as topics
     OPTIONAL MATCH (a)-[:MENTIONS]->(e:Entity)
     WITH j, a, r, sources, topics, COLLECT(DISTINCT {name: e.name, type: e.type}) as entities
-    // Collect articles per journalist, deduplicating by article id
+    // Collect articles per journalist, deduplicating by article id and filtering out NULLs
     RETURN j.id as journalist_id, j.name as journalist_name,
-           COLLECT(DISTINCT {
+           [article IN COLLECT(DISTINCT CASE WHEN a IS NOT NULL THEN {
                id: a.id,
                title: a.title,
                url: a.url,
@@ -171,7 +172,7 @@ def _tx_fetch_journalist_detail(tx, journalist_id: str):
                journalist_name: j.name,
                topics: topics,
                entities: entities
-           }) as articles
+           } END) WHERE article IS NOT NULL] as articles
     """
     return tx.run(query, journalist_id=journalist_id).single()
 
@@ -534,6 +535,14 @@ async def delete_journalist(journalist_id: str):
         raise HTTPException(status_code=404, detail="Journalist not found")
     _cache_clear()
     return {"status": "deleted"}
+
+
+@app.post("/api/clear-cache")
+async def clear_cache():
+    """Clear the in-memory read cache. Call this after importing new data."""
+    _cache_clear()
+    logger.info("Cache cleared via API")
+    return {"status": "cache_cleared"}
 
 
 @app.on_event("shutdown")

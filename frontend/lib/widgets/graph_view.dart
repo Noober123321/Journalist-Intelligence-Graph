@@ -1,14 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import '../state/graph_state.dart';
-import 'graph_edge_painter.dart';
-import 'graph_node_widget.dart';
+import 'graph_painter.dart';
 
 /// The main graph visualization widget.
 ///
-/// Renders a force-directed graph using real Flutter widgets for nodes and
-/// [CustomPaint] for edges. Expects an externally managed [GraphState] so
-/// that parent widgets (e.g. filter panels) can control filtering and selection.
+/// Renders a force-directed graph using a single [CustomPaint] for both edges
+/// and nodes. Uses an externally managed [GraphState] so that parent widgets
+/// (e.g. filter panels) can control filtering and selection.
 class GraphView extends StatefulWidget {
   final GraphState state;
 
@@ -21,12 +20,12 @@ class GraphView extends StatefulWidget {
 class _GraphViewState extends State<GraphView>
     with SingleTickerProviderStateMixin {
   Ticker? _ticker;
-  late final GraphEdgePainter _edgePainter;
+  late final GraphPainter _painter;
 
   @override
   void initState() {
     super.initState();
-    _edgePainter = GraphEdgePainter(widget.state);
+    _painter = GraphPainter(widget.state);
     _startTicker();
   }
 
@@ -41,61 +40,52 @@ class _GraphViewState extends State<GraphView>
     super.dispose();
   }
 
-  void _onNodeTap(String nodeId) {
-    if (widget.state.selectedNodeId == nodeId) {
+  void _onTapDown(TapDownDetails details) {
+    final localPos = details.localPosition;
+    String? tappedNodeId;
+
+    // Iterate in reverse so top-most nodes are checked first
+    for (int i = widget.state.nodes.length - 1; i >= 0; i--) {
+      final node = widget.state.nodes[i];
+      final opacity = widget.state.getNodeOpacity(node.id);
+      if (opacity <= 0.01) continue;
+
+      // Article hit area is slightly larger than the visual radius
+      double hitRadius = node.radius;
+      if (node.isArticle) hitRadius = node.radius * 1.3;
+
+      final dist = (node.position - localPos).distance;
+      if (dist <= hitRadius) {
+        tappedNodeId = node.id;
+        break;
+      }
+    }
+
+    if (tappedNodeId == widget.state.selectedNodeId) {
       widget.state.selectNode(null);
     } else {
-      widget.state.selectNode(nodeId);
+      widget.state.selectNode(tappedNodeId);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: widget.state,
-      builder: (context, _) {
-        return InteractiveViewer(
-          boundaryMargin: const EdgeInsets.all(200),
-          minScale: 0.3,
-          maxScale: 4.0,
-          child: SizedBox(
-            width: GraphState.canvasWidth,
-            height: GraphState.canvasHeight,
-            child: Stack(
-              clipBehavior: Clip.none,
-              children: [
-                // Edges layer
-                CustomPaint(
-                  size: Size(GraphState.canvasWidth, GraphState.canvasHeight),
-                  painter: _edgePainter,
-                ),
-                // Nodes layer
-                ..._buildNodeWidgets(),
-              ],
-            ),
+    return InteractiveViewer(
+      boundaryMargin: const EdgeInsets.all(200),
+      minScale: 0.3,
+      maxScale: 4.0,
+      child: SizedBox(
+        width: GraphState.canvasWidth,
+        height: GraphState.canvasHeight,
+        child: GestureDetector(
+          onTapDown: _onTapDown,
+          behavior: HitTestBehavior.opaque,
+          child: CustomPaint(
+            size: Size(GraphState.canvasWidth, GraphState.canvasHeight),
+            painter: _painter,
           ),
-        );
-      },
-    );
-  }
-
-  List<Widget> _buildNodeWidgets() {
-    final widgets = <Widget>[];
-    for (final node in widget.state.nodes) {
-      final opacity = widget.state.getNodeOpacity(node.id);
-      if (opacity <= 0.01) continue;
-
-      final isSelected = widget.state.selectedNodeId == node.id;
-
-      widgets.add(
-        GraphNodeWidget(
-          node: node,
-          opacity: opacity,
-          isSelected: isSelected,
-          onTap: () => _onNodeTap(node.id),
         ),
-      );
-    }
-    return widgets;
+      ),
+    );
   }
 }

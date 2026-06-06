@@ -6,7 +6,9 @@ import '../models/models.dart';
 /// Encapsulates the force-directed simulation, filtering, and selection state
 /// for the Journalist Intelligence Graph.
 ///
-/// Notifies listeners on every physics tick so the UI can repaint smoothly.
+/// Notifies listeners on filter/selection changes so the UI can rebuild.
+/// Physics ticks are decoupled via [frame] so the canvas repaints without
+/// rebuilding the widget tree.
 class GraphState extends ChangeNotifier {
   // -------------------------------------------------------------------------
   // Canvas & physics constants
@@ -68,6 +70,11 @@ class GraphState extends ChangeNotifier {
   final Map<String, double> edgeOpacities = {};
 
   // -------------------------------------------------------------------------
+  // Paint-only notifier (physics ticks bump this without rebuilding UI)
+  // -------------------------------------------------------------------------
+  final ValueNotifier<int> frame = ValueNotifier(0);
+
+  // -------------------------------------------------------------------------
   // Construction & graph building
   // -------------------------------------------------------------------------
   GraphState() {
@@ -108,17 +115,16 @@ class GraphState extends ChangeNotifier {
   }
 
   /// Rebuilds the graph from [AppData] static collections.
+  /// Uses deterministic layout instead of random jitter.
   void _buildGraphFromAppData() {
     nodes.clear();
     edges.clear();
     _nodeMap.clear();
     _edgeKeys.clear();
 
-    final rng = Random(42);
-
     // --- Journalists --------------------------------------------------------
     final journalistCount = AppData.journalists.length;
-    final angleStep = (2 * pi) / journalistCount;
+    final angleStep = (2 * pi) / (journalistCount == 0 ? 1 : journalistCount);
     const anchorRadius = 160.0;
 
     for (int i = 0; i < journalistCount; i++) {
@@ -129,20 +135,13 @@ class GraphState extends ChangeNotifier {
             sin(i * angleStep) * anchorRadius,
           );
 
-      // Start at center with tiny random offset so repulsion has a direction
-      final startPos = canvasCenter +
-          Offset(rng.nextDouble() * 4 - 2, rng.nextDouble() * 4 - 2);
-
       final node = GraphNodeModel(
         id: 'j_${j.id}',
         domainId: j.id,
         label: j.initial,
         type: NodeType.journalist,
-        position: startPos,
-        velocity: Offset(
-          cos(rng.nextDouble() * 2 * pi) * 3,
-          sin(rng.nextDouble() * 2 * pi) * 3,
-        ),
+        position: anchor,
+        velocity: Offset.zero,
         mass: 6.0,
         radius: 24,
         topics: j.topics,
@@ -153,9 +152,8 @@ class GraphState extends ChangeNotifier {
 
     // --- Articles -----------------------------------------------------------
     final articlesWithJournalistEdge = <String>{};
-    for (final a in AppData.articles) {
-      final startPos = canvasCenter +
-          Offset(rng.nextDouble() * 4 - 2, rng.nextDouble() * 4 - 2);
+    for (int i = 0; i < AppData.articles.length; i++) {
+      final a = AppData.articles[i];
 
       // Build edges for ALL authors returned by the backend.
       final authorNodeIds = <String>{};
@@ -165,12 +163,12 @@ class GraphState extends ChangeNotifier {
         if (byId != null && byId.isJournalist) {
           nodeId = byId.id;
         } else {
-            final byName = AppData.journalistMap.values.firstWhere(
+          final byName = AppData.journalistMap.values.firstWhere(
             (j) => j.name.toLowerCase() == author.name.toLowerCase(),
             orElse: () => Journalist(id: '', name: '', articleCount: 0, avgSentiment: 0, topics: []),
           );
           if (byName.id.isNotEmpty) {
-            nodeId = 'j_$byName.id';
+            nodeId = 'j_${byName.id}';
           }
         }
         if (nodeId != null) {
@@ -180,17 +178,31 @@ class GraphState extends ChangeNotifier {
 
       // Primary parent for article node positioning = first valid author.
       final primaryAuthorNodeId = authorNodeIds.isNotEmpty ? authorNodeIds.first : null;
+      final primaryAuthor = primaryAuthorNodeId != null ? _nodeMap[primaryAuthorNodeId] : null;
+
+      // Deterministic start position near primary author (or center if orphan)
+      Offset startPos;
+      if (primaryAuthor != null) {
+        final offsetAngle = (i % 12) * (pi / 6);
+        const offsetDist = 50.0;
+        startPos = primaryAuthor.position + Offset(
+          cos(offsetAngle) * offsetDist,
+          sin(offsetAngle) * offsetDist,
+        );
+      } else {
+        startPos = canvasCenter + Offset(
+          (i % 5 - 2) * 30.0,
+          (i ~/ 5) * 30.0,
+        );
+      }
 
       final node = GraphNodeModel(
         id: 'a_${a.id}',
         domainId: a.id,
-        label: '📄',
+        label: '',
         type: NodeType.article,
         position: startPos,
-        velocity: Offset(
-          cos(rng.nextDouble() * 2 * pi) * 3,
-          sin(rng.nextDouble() * 2 * pi) * 3,
-        ),
+        velocity: Offset.zero,
         mass: 2.5,
         radius: 16,
         parentId: primaryAuthorNodeId,
@@ -199,7 +211,7 @@ class GraphState extends ChangeNotifier {
       );
       _addNode(node);
 
-      // Create one edge per unique journalist→article relationship.
+      // Create one edge per unique journalist->article relationship.
       for (final journalistNodeId in authorNodeIds) {
         final edgeKey = '$journalistNodeId::a_${a.id}';
         if (!articlesWithJournalistEdge.contains(edgeKey)) {
@@ -219,16 +231,28 @@ class GraphState extends ChangeNotifier {
     }
 
     // --- Entities -----------------------------------------------------------
-    // Use pre-computed entity.articleIds and entity.topics from DataService
-    // instead of O(E * A) nested scanning.
-    for (final e in AppData.entities) {
+    for (int i = 0; i < AppData.entities.length; i++) {
+      final e = AppData.entities[i];
       final connectedArticles = e.articleIds.map((id) => 'a_$id').toList();
 
       // Skip entities with no visible connections (orphans)
       if (connectedArticles.isEmpty) continue;
 
-      final startPos = canvasCenter +
-          Offset(rng.nextDouble() * 4 - 2, rng.nextDouble() * 4 - 2);
+      // Deterministic start position at centroid of connected articles
+      Offset startPos = canvasCenter;
+      double sx = 0, sy = 0;
+      int count = 0;
+      for (final id in connectedArticles) {
+        final n = _nodeMap[id];
+        if (n != null) {
+          sx += n.position.dx;
+          sy += n.position.dy;
+          count++;
+        }
+      }
+      if (count > 0) {
+        startPos = Offset(sx / count, sy / count);
+      }
 
       final node = GraphNodeModel(
         id: 'e_${e.id}',
@@ -236,10 +260,7 @@ class GraphState extends ChangeNotifier {
         label: e.name,
         type: NodeType.entity,
         position: startPos,
-        velocity: Offset(
-          cos(rng.nextDouble() * 2 * pi) * 3,
-          sin(rng.nextDouble() * 2 * pi) * 3,
-        ),
+        velocity: Offset.zero,
         mass: 1.5,
         radius: 12,
         connectedArticleIds: connectedArticles,
@@ -311,6 +332,7 @@ class GraphState extends ChangeNotifier {
 
   /// Advances the simulation by one step.
   /// Call this from a [Ticker] running at ~60fps.
+  /// Bumps [frame] so the canvas repaints without rebuilding the UI.
   void tick() {
     _applyRepulsion();
     _applySpringAttraction();
@@ -318,7 +340,7 @@ class GraphState extends ChangeNotifier {
     _applyCentroidForces();
     _applyCenterGravity();
     _updatePositions();
-    notifyListeners();
+    frame.value++;
   }
 
   /// Runs a batch of ticks synchronously for initial warm-up.
@@ -331,6 +353,7 @@ class GraphState extends ChangeNotifier {
       _applyCenterGravity();
       _updatePositions();
     }
+    frame.value++;
   }
 
   /// Returns true when a node is allowed to participate in the physics
@@ -693,4 +716,10 @@ class GraphState extends ChangeNotifier {
       edgeOpacities[_edgeKey(edge)] ?? 1.0;
 
   GraphNodeModel? getNode(String id) => _nodeMap[id];
+
+  @override
+  void dispose() {
+    frame.dispose();
+    super.dispose();
+  }
 }
