@@ -19,30 +19,33 @@ class GraphState extends ChangeNotifier {
       Offset(canvasWidth / 2, canvasHeight / 2);
 
   // Repulsion (Coulomb-like): F = kRepel * m1 * m2 / d^2
-  static const double kRepel = 600.0;
+  // Reduced for much calmer nodes
+  static const double kRepel = 200.0;
   static const double minRepelDist = 15.0;
   // Maximum distance at which repulsion is calculated (spatial grid optimization)
   static const double maxRepelDist = 150.0;
 
   // Spring: F = kSpring * (d - restLength)
-  static const double kSpringJournalistArticle = 0.20;
+  // Weakened so connected nodes stay close without pulling hard
+  static const double kSpringJournalistArticle = 0.08;
   static const double restLengthJournalistArticle = 45.0;
 
-  static const double kSpringArticleEntity = 0.12;
+  static const double kSpringArticleEntity = 0.04;
   static const double restLengthArticleEntity = 35.0;
 
   // Anchor (journalists pull toward their fixed ring positions)
-  static const double kAnchor = 0.15;
+  static const double kAnchor = 0.06;
 
   // Centroid (shared entities pull toward the average of their articles)
-  static const double kCentroid = 0.06;
+  static const double kCentroid = 0.02;
 
   // Weak global center gravity to keep the graph on screen
-  static const double kCenterGravity = 0.002;
+  static const double kCenterGravity = 0.001;
 
   // Velocity damping and caps
-  static const double damping = 0.92;
-  static const double maxVelocity = 30.0;
+  // Higher damping + lower max velocity = nodes settle quickly and barely move
+  static const double damping = 0.96;
+  static const double maxVelocity = 8.0;
 
   // -------------------------------------------------------------------------
   // Mutable collections

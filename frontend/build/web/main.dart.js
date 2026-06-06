@@ -83538,7 +83538,7 @@ J.dD(a3.bl(""+B.e.fc(o.e.a/150)+"_"+B.e.fc(o.e.b/150),new A.a36()),o)}for(q=0;q<
 if(!a2.lR(n))continue
 m=B.e.fc(n.e.a/150)
 l=B.e.fc(n.e.b/150)
-for(r=600*n.r,k=n.a,j=-1;j<=1;++j)for(i=""+(m+j)+"_",h=-1;h<=1;++h){g=a3.h(0,i+(l+h))
+for(r=200*n.r,k=n.a,j=-1;j<=1;++j)for(i=""+(m+j)+"_",h=-1;h<=1;++h){g=a3.h(0,i+(l+h))
 if(g==null)continue
 for(f=J.bu(g);f.u();){e=f.gN()
 if(e===n)continue
@@ -83575,7 +83575,7 @@ k=l.b-k.b
 i=Math.sqrt(j*j+k*k)
 if(i<1)i=1
 h=n.d===B.aU&&m.d===B.bA
-g=h?0.2:0.12
+g=h?0.08:0.04
 f=g*(i-(h?45:35))
 l=n.f
 j=j/i*f
@@ -83590,7 +83590,7 @@ if(!this.lR(p))continue
 o=p.at
 n=p.e
 m=p.f
-p.f=new A.h(m.a+(o.a-n.a)*0.15,m.b+(o.b-n.b)*0.15)}},
+p.f=new A.h(m.a+(o.a-n.a)*0.06,m.b+(o.b-n.b)*0.06)}},
 Lu(){var s,r,q,p,o,n,m,l,k
 for(s=this.a,r=s.length,q=0;q<s.length;s.length===r||(0,A.t)(s),++q){p=s[q]
 if(!(p.d===B.cq&&p.y.length>1))continue
@@ -83601,25 +83601,25 @@ n=p.e
 m=o.a
 l=o.b
 k=p.f
-p.f=new A.h(k.a+(m-n.a)*0.06,k.b+(l-n.b)*0.06)}},
+p.f=new A.h(k.a+(m-n.a)*0.02,k.b+(l-n.b)*0.02)}},
 Lt(){var s,r,q,p,o,n,m
 for(s=this.a,r=s.length,q=0;q<r;++q){p=s[q]
 if(!this.lR(p))continue
 o=$.Xo()
 n=p.e
 m=p.f
-p.f=new A.h(m.a+(o.a-n.a)*0.002,m.b+(o.b-n.b)*0.002)}},
+p.f=new A.h(m.a+(o.a-n.a)*0.001,m.b+(o.b-n.b)*0.001)}},
 S4(){var s,r,q,p,o,n,m,l,k,j
 for(s=this.a,r=s.length,q=0;q<s.length;s.length===r||(0,A.t)(s),++q){p=s[q]
 o=p.f
-n=o.a*0.92
-o=o.b*0.92
+n=o.a*0.96
+o=o.b*0.96
 p.f=new A.h(n,o)
-if(Math.sqrt(n*n+o*o)>30){o=p.f
+if(Math.sqrt(n*n+o*o)>8){o=p.f
 n=o.a
 o=o.b
 m=Math.sqrt(n*n+o*o)
-p.f=new A.h(n/m*30,o/m*30)}o=p.e
+p.f=new A.h(n/m*8,o/m*8)}o=p.e
 n=p.f
 m=n.a
 l=o.a+m

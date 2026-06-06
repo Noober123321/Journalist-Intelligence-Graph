@@ -154,7 +154,8 @@ class JournalistGraphPipeline:
         except Exception as e:
             logger.warning("Could not clear backend cache (backend may not be running): %s", e)
 
-    def import_data(self, file_path: str, clear_existing: bool = True) -> None:
+    def import_data(self, file_path: str, clear_existing: bool = False) -> None:
+        """Import data from CSV. By default merges incrementally without clearing."""
         data = self.load_csv(file_path)
         self.create_session()
 
@@ -185,6 +186,14 @@ class JournalistGraphPipeline:
 
 if __name__ == "__main__":
     import os
+    import argparse
+    
+    parser = argparse.ArgumentParser(description="Import journalist data into Neo4j")
+    parser.add_argument("--clear", action="store_true", 
+                        help="Clear all existing data before importing (default: incremental merge)")
+    parser.add_argument("--file", type=str, default="articles_data.csv",
+                        help="Path to CSV file (default: articles_data.csv)")
+    args = parser.parse_args()
     
     NEO4J_URI = os.getenv("NEO4J_URI", "bolt://localhost:7687")
     NEO4J_USER = os.getenv("NEO4J_USER", "neo4j")
@@ -195,4 +204,4 @@ if __name__ == "__main__":
         exit(1)
     
     pipeline = JournalistGraphPipeline(NEO4J_URI, NEO4J_USER, NEO4J_PASSWORD)
-    pipeline.import_data("articles_data.csv")
+    pipeline.import_data(args.file, clear_existing=args.clear)
