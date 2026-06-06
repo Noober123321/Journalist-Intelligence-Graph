@@ -1,4 +1,4 @@
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, UploadFile, File, BackgroundTasks, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from typing import List, Dict, Any
@@ -7,6 +7,9 @@ import asyncio
 import logging
 import os
 import time
+import tempfile
+import shutil
+from pipeline import JournalistGraphPipeline
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -543,6 +546,58 @@ async def clear_cache():
     _cache_clear()
     logger.info("Cache cleared via API")
     return {"status": "cache_cleared"}
+
+
+@app.post("/api/upload-csv")
+async def upload_csv(file: UploadFile = File(...), clear_existing: bool = False):
+    """
+    Upload a CSV file and import it into Neo4j via the pipeline.
+    
+    - **file**: CSV file with columns matching the pipeline schema.
+    - **clear_existing**: If true, wipes the database before importing.
+    """
+    if not file.filename or not file.filename.lower().endswith('.csv'):
+        raise HTTPException(status_code=400, detail="Only CSV files are allowed")
+    
+    # Save uploaded file to a temporary location
+    suffix = os.path.splitext(file.filename)[1]
+    with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
+        shutil.copyfileobj(file.file, tmp)
+        tmp_path = tmp.name
+    
+    try:
+        logger.info("Received CSV upload: %s (clear_existing=%s)", file.filename, clear_existing)
+        pipeline = JournalistGraphPipeline(NEO4J_URI, NEO4J_USER, NEO4J_PASSWORD)
+        pipeline.import_data(tmp_path, clear_existing=clear_existing)
+        _cache_clear()
+        logger.info("CSV import completed and cache cleared")
+        return {
+            "status": "imported",
+            "filename": file.filename,
+            "clear_existing": clear_existing,
+        }
+    except Exception as e:
+        logger.exception("CSV import failed")
+        raise HTTPException(status_code=500, detail=f"Import failed: {str(e)}")
+    finally:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+
+
+@app.get("/api/download-template")
+async def download_template():
+    """Download a blank CSV template with the expected column headers."""
+    headers = (
+        "journalist_id,journalist_name,article_id,article_title,"
+        "article_url,article_date,source_name,topic,sentiment_score,entities_json\n"
+    )
+    return Response(
+        content=headers,
+        media_type="text/csv",
+        headers={"Content-Disposition": "attachment; filename=template.csv"},
+    )
 
 
 @app.on_event("shutdown")

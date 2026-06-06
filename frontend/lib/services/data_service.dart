@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 import '../models/models.dart';
@@ -190,6 +191,47 @@ class DataService {
       }).toList();
     } else {
       throw Exception('Failed to load topics: ${response.statusCode}');
+    }
+  }
+
+  /// Upload a CSV file to the backend for Neo4j import.
+  /// Returns the server response JSON on success, throws on failure.
+  static Future<Map<String, dynamic>> uploadCsv(
+    String fileName,
+    Uint8List fileBytes, {
+    bool clearExisting = false,
+  }) async {
+    final uri = Uri.parse(
+      '$baseUrl/api/upload-csv?clear_existing=$clearExisting',
+    );
+    final request = http.MultipartRequest('POST', uri);
+    request.files.add(
+      http.MultipartFile.fromBytes(
+        'file',
+        fileBytes,
+        filename: fileName,
+      ),
+    );
+
+    final streamedResponse = await request.send();
+    final response = await http.Response.fromStream(streamedResponse);
+
+    if (response.statusCode == 200) {
+      return jsonDecode(response.body) as Map<String, dynamic>;
+    } else {
+      final body = jsonDecode(response.body) as Map<String, dynamic>?;
+      final detail = body?['detail'] as String? ?? 'Upload failed';
+      throw Exception(detail);
+    }
+  }
+
+  /// Download a blank CSV template from the backend.
+  static Future<String> downloadTemplate() async {
+    final response = await http.get(Uri.parse('$baseUrl/api/download-template'));
+    if (response.statusCode == 200) {
+      return response.body;
+    } else {
+      throw Exception('Failed to download template');
     }
   }
 }

@@ -115,7 +115,9 @@ class _AppShellState extends State<AppShell> {
                 : IndexedStack(
                     index: _currentPage,
                     children: [
-                      const LoadDataPage(),
+                      LoadDataPage(
+                        onImportSuccess: () => _loadData(),
+                      ),
                       JournalistsPage(
                         onJournalistTap: (id) => _navigateToJournalist(id),
                         preselectedId: _selectedJournalistId,

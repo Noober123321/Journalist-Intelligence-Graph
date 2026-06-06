@@ -30,11 +30,21 @@ class JournalistGraphPipeline:
         self.session.run("MATCH (n) DETACH DELETE n")
         logger.info("Database cleared")
 
+    REQUIRED_COLUMNS = [
+        'journalist_id', 'journalist_name', 'article_id', 'article_title',
+        'article_url', 'article_date', 'source_name', 'topic',
+        'sentiment_score', 'entities_json',
+    ]
+
     def load_csv(self, file_path: str) -> List[Dict[str, Any]]:
         try:
             data = []
             with open(file_path, 'r', encoding='utf-8') as f:
                 reader = csv.DictReader(f)
+                if reader.fieldnames:
+                    missing = [c for c in self.REQUIRED_COLUMNS if c not in reader.fieldnames]
+                    if missing:
+                        raise ValueError(f"Missing required columns: {', '.join(missing)}")
                 for row in reader:
                     data.append(row)
             logger.info(f"Loaded {len(data)} rows from {file_path}")
@@ -42,6 +52,29 @@ class JournalistGraphPipeline:
         except Exception as e:
             logger.error(f"Error loading CSV: {e}")
             raise
+
+    def _parse_entities(self, raw: str) -> List[Dict[str, str]]:
+        """Parse entities from JSON or simplified 'Name|Type;Name|Type' format."""
+        raw = raw.strip()
+        if not raw:
+            return []
+        # Try JSON first
+        try:
+            parsed = json.loads(raw)
+            if isinstance(parsed, list):
+                return parsed
+        except json.JSONDecodeError:
+            pass
+        # Fallback: simplified format
+        entities = []
+        for segment in raw.split(';'):
+            segment = segment.strip()
+            if not segment:
+                continue
+            if '|' in segment:
+                parts = segment.split('|', 1)
+                entities.append({"name": parts[0].strip(), "type": parts[1].strip()})
+        return entities
 
     def normalize_row(self, row: Dict[str, Any]) -> Dict[str, Any]:
         normalized = {}
@@ -59,10 +92,7 @@ class JournalistGraphPipeline:
         except ValueError:
             normalized['sentiment_score'] = 0.5
         
-        try:
-            normalized['entities_json'] = json.loads(row['entities_json'])
-        except json.JSONDecodeError:
-            normalized['entities_json'] = []
+        normalized['entities_json'] = self._parse_entities(row.get('entities_json', ''))
         
         return normalized
 
